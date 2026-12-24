@@ -45,6 +45,71 @@ numerical oracles. Tests use temporary inputs, not previous experiments.
 Release checks also require a clean wheel install, model preparation or verified
 reuse, and complete CLI/API videos. Execution, quality and speed are separate claims.
 
+## Fast acceleration
+
+Fast VSA with X2 uses the optimized path automatically on the 128 GiB M5 Max.
+The normal worker verifies its exit status before publishing the MP4. It releases
+the input models before denoising and the transformer before loading X2.
+Checksum verification for a complete X2 installation overlaps input processing.
+Denoising waits for every checksum, and the caller checks for file changes again
+before publishing the output. Incomplete installations use normal preparation.
+
+A [TurboSession](api.md#fast-sessions) pins a single verified model bundle and keeps its processor, vision
+encoder, DiT, prepared affine weights and X2 decoder in a private worker.
+The text encoder still streams its weights. The parent serializes requests
+and retires the worker on error, timeout, cancellation or idle expiry.
+Each request gets new noise, image snapshots, solver state, routing geometry,
+dispatch counters, logs and output validation.
+
+The CPU vision tower and MLX image encoder can run concurrently because
+they consume the same prepared pixels independently. The text refiner has
+no timestep input, so Turbo runs it once within each four-step generation.
+The main transformer still processes the full reference prefix at every step.
+
+Language weights expand to FP32 one layer at a time. The still-image
+encoder omits empty temporal padding while retaining the original spatial
+padding and 3D convolution. The FP32 Qwen encoder processes 256 tokens at a time for sequences of
+256 to 8,192 tokens. Each group of eight query heads shares a key and
+value head. A block only loads keys through its last token, and the
+causal mask hides later tokens inside the block. The reduction follows
+the [MLX softmax](https://github.com/ml-explore/mlx/blob/v0.32.0/mlx/backend/metal/kernels/softmax.h)
+algorithm for the original sequence length. This matters above 4,096
+tokens, where MLX changes its summation order. Other shapes use the
+original encoder path.
+
+The Metal path preserves the affine group size and order of accumulation.
+It loads four BF16 scales together and visits small groups of output tiles
+in vertical bands. Once the two BF16 offset corrections are ready, the
+specialized kernel no longer needs the raw weight sums. The SwiGLU
+packing kernel reads a 128 KiB table computed
+by MLX for all BF16 inputs. Rotary position encoding, residual updates and
+VSA tile assembly avoid full-size temporary arrays. Turbo follows the
+reduction order of the pinned MLX [RMSNorm](https://github.com/ml-explore/mlx/blob/v0.32.0/mlx/backend/metal/kernels/rms_norm.metal)
+and [column reduction](https://github.com/ml-explore/mlx/blob/v0.32.0/mlx/backend/metal/kernels/reduction/reduce_col.h)
+implementations.
+
+X2 stores projection weights in the FP16 format used by its matrix
+multiplications. The feed-forward layer splits its output before adding
+the FP32 biases to limit temporary storage. A Metal kernel combines
+the query and key bias, normalization, rotation and transpose. It sums
+each head's 64 squares in order and keeps the two FP32 rotation products
+separate before the final FP16 conversion. Tile boundaries, overlap
+weights and the 36 decoder blocks stay the same. When packed colors exceed
+the signed 32-bit index range, the host slices the decoded buffer into
+17-frame windows before sending contiguous blocks to Metal for RGB conversion.
+
+The sparse attention kernel handles 16 query rows per SIMD group. A
+37 × 17 × 30 video grid uses 400 padded tiles. Turbo schedules 1,192 of
+the 1,600 possible groups per head. The other 408 contain only padding.
+Every real query visits the original keys in their original order. The
+full kernel remains available for dot-product diagnostics.
+
+For a regression test, use the same input files, prompt, order and seed
+with two pinned package versions. Compare the conditioning and
+noise hashes, VSA counters, decoded RGB and PCM, timestamps and MP4 hash.
+Measure the full public call separately from diagnostics. Report fresh and
+reused workers separately and include the chip, memory and actual output.
+
 ## X2 decoder
 
 `runtime/x2_vae.py` serves both modes. SOL supplies normalized latents and original
@@ -55,10 +120,13 @@ Tests cover both modes/orientations, RGB packing and native-768p cropping.
 Run the large-array temporal-copy regression with:
 
 ```sh
-H3_TEST_LARGE_ARRAYS=1 .local/envs/h3/bin/python -m pytest tests/test_vae_chunks.py
+H3_TEST_LARGE_ARRAYS=1 .local/envs/h3/bin/python -m pytest tests/test_vae_chunks.py tests/test_turbo_kernels.py
 ```
 
 ## Implementation and credits
+
+**0.10.0** accelerates the default Fast path and adds optional model reuse
+for batches. [Release notes](releases/0.10.0.md).
 
 **0.9.0** selects LightX2V v1.0 for Fast and Medium, native Pika High
 and optional restoration. [Preset and migration details](releases/0.9.0.md).
@@ -186,6 +254,6 @@ a GitHub Release containing the wheel, sdist, engine, Ref2VA skill, manifest and
 checksums. Notes come from `docs/releases/<version>.md`; links target that tag.
 
 For PyPI, configure [Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
-with owner `RhinoQ`, repository `h3-apple`, workflow `publish.yml`, environment
+with owner `zhaoxiang718`, repository `h3-apple`, workflow `publish.yml`, environment
 `pypi`. Run that tag's workflow with `publish_to_pypi` enabled. Tag, package and
 project versions must agree. Until configured, install the GitHub release wheel.

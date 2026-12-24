@@ -80,7 +80,7 @@ jobs:
           # The qualified native engine is unchanged. Pin its immutable source;
           # release_assets.py verifies the archive and every member against engine.json.
           curl --fail --location --proto '=https' --tlsv1.2 --retry 3 \
-            https://raw.githubusercontent.com/RhinoQ/h3-apple/c61b38c6ab513675e0910de42436ac97442fd587/assets/build/h3-engine-macos-arm64.zip \
+            https://raw.githubusercontent.com/zhaoxiang718/h3-apple/c61b38c6ab513675e0910de42436ac97442fd587/assets/build/h3-engine-macos-arm64.zip \
             --output engine.zip
           python tools/release_assets.py --dist dist --engine engine.zip \
             --output release --tag "$GITHUB_REF_NAME"

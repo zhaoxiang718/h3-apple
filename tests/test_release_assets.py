@@ -30,7 +30,7 @@ def release(tmp_path, request):
         z.writestr('h3-engine', payload)
     sha = lambda data: hashlib.sha256(data).hexdigest()
     engine_tag = getattr(request, 'param', None)
-    engine_url = f'https://github.com/RhinoQ/h3-apple/releases/download/{engine_tag or "v0.7.0"}/h3-apple-engine-macos-arm64.zip'
+    engine_url = f'https://github.com/zhaoxiang718/h3-apple/releases/download/{engine_tag or "v0.7.0"}/h3-apple-engine-macos-arm64.zip'
     engine_spec = dict(url=engine_url,
         bytes=engine.stat().st_size, sha256=sha(engine.read_bytes()),
         files=[dict(name='h3-engine', bytes=len(payload), sha256=sha(payload))])

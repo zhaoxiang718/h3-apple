@@ -23,7 +23,8 @@ class Pipeline(upstream.MiniMaxH3MLXPipeline):
         latents = upstream.unpatchify_video_tokens(video_rows, geometry["latent_frame_count"],
             geometry["latent_height"], geometry["latent_width"], self._dit_in_channels, self._dit_patch_size)
         return decode_latents(latents, self.x2_checkpoint, height=height, width=width,
-                              num_frames=num_frames, observer=self.observer, tiled=tiled)
+                              num_frames=num_frames, observer=self.observer, tiled=tiled,
+                              resident=getattr(self, "resident", None))
 
     def _load_video_vae(self):
         base = mlx_h3_video_vae_from_dir(self.model_root / "vae", include_encoder=False,
@@ -47,7 +48,7 @@ def delivery_frames(frames, request):
     return frames[:request["num_frames"], top:top + request["height"], left:left + request["width"]]
 
 
-def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None):
+def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None, resident=None):
     observer = Observer(emit, diagnostics_dir, request["num_steps"])
     timings = {}
     peaks = {}
@@ -58,8 +59,13 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
                         vae_dtype="fp32", metal_wired_limit_gib=80,
                         prompt_cache_dir=None, observer=observer)
     pipeline.x2_checkpoint = assets["x2"]["checkpoint"] if request.get("x2", False) else None
+    pipeline.resident = resident
 
     def phase(name, function):
+        # Input encoding is independent of X2. Resolve checksum errors
+        # before starting a denoising pass or touching decoder weights.
+        if name == "denoise" and verification is not None:
+            verification.result()
         emit({"phase": name})
         mx.reset_peak_memory()
         start = time.monotonic()
@@ -71,12 +77,20 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
     geometry = dict(height=request["model_height"], width=request["model_width"],
                     num_frames=request["model_num_frames"])
     from .ref2va_pipeline import condition_and_denoise
-    video, audio, reference_metadata, stats = condition_and_denoise(
-        request, ref2va, assets["checkpoint"], observer, phase)
+    from .. import x2_assets
+    decoder = assets.get("x2") if request.get("x2") else None
+    single = resident is not None and resident.get("single", False)
+    with x2_assets.verification(decoder, single=single) as verification:
+        video, audio, reference_metadata, stats = condition_and_denoise(
+            request, ref2va, assets["checkpoint"], observer, phase, resident=resident)
     if not np.isfinite(video).all() or not np.isfinite(audio).all():
         raise ValueError("Nonfinite final latents.")
     observer.capture("latents", lambda: {"video": video, "audio": audio})
+    if verification is not None:
+        x2_assets.confirm_snapshot(decoder)
     frames = phase("video_decode", lambda: pipeline.decode_video(video, **geometry))
+    if verification is not None:
+        x2_assets.confirm_snapshot(decoder)
     waveform = phase("audio_decode", lambda: pipeline.decode_audio(
         audio, num_frames=request["model_num_frames"]))
     if not np.isfinite(waveform).all() or waveform.shape[0] != 2:
@@ -88,7 +102,11 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
         raise ValueError("Generated audio does not cover the delivery duration.")
     waveform = waveform[:, :samples]
     audio_rms = float(np.sqrt(np.mean(waveform.astype(np.float64) ** 2)))
-    video_std = float(frames.std())
+    if resident is not None:
+        from .turbo_metrics import video_std as rgb_std
+        video_std = rgb_std(frames)
+    else:
+        video_std = float(frames.std())
     if audio_rms <= 1e-6 or video_std <= 0:
         raise ValueError("Generated audio is silent or video is constant.")
     phase("mux", lambda: pipeline.mux(frames, waveform, Path(output_path)))
@@ -99,4 +117,6 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
                 diagnostic_export_seconds=observer.export_seconds,
                 diagnostics_enabled=diagnostics_dir is not None,
                 audio_rms=audio_rms, video_std=video_std, ref2va=reference_metadata)
+    if verification is not None:
+        result["x2_model"] = verification.result()
     return result

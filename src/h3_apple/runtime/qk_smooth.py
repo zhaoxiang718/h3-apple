@@ -60,8 +60,18 @@ for (int i=0; i<4; ++i)
 """
 
 
+def compact_query_groups(lengths):
+    """Emit increasing (tile * 4 + SIMD group) IDs, then sentinel IDs."""
+    sizes = np.asarray(lengths)
+    if (sizes.ndim != 1 or not sizes.size or sizes.dtype.kind not in "iu"
+            or sizes.size >= 2**29 or np.any(sizes < 1) or np.any(sizes > 64)):
+        raise ValueError("Expected video tile lengths between 1 and 64.")
+    active = np.flatnonzero(np.arange(0, 64, 16) < sizes[:, None]).astype(np.int32)
+    return np.pad(active, (0, -active.size % 4), constant_values=4 * sizes.size)
+
+
 class SmoothQKSparse:
-    def __init__(self, *, inputs_prevalidated=False):
+    def __init__(self, *, inputs_prevalidated=False, turbo=False):
         import mlx.core as mx
         self.inputs_prevalidated = inputs_prevalidated
         self.calls = 0
@@ -74,9 +84,15 @@ class SmoothQKSparse:
         self.quantize = kernel("p138_centered_token_pack", ["X","Center","Qmean","Sizes","Used"],
             ["Codes","Scale","Correction"], PACK)
         metal = Path(__file__).with_name("metal")
-        self.attention = kernel("p138_selected_centered_qk", ["Q","K","V","Qscale","Kscale","Qcorrection",
-            "block_idx","block_num","block_sizes","scale_value"], ["O","DebugDots"],
-            (metal/"p138_qk_smooth.metal").read_text(), (metal/"p085_nax_header.metal").read_text())
+        names = ["Q", "K", "V", "Qscale", "Kscale", "Qcorrection",
+                 "block_idx", "block_num", "block_sizes", "scale_value"]
+        body = (metal/"p138_qk_smooth.metal").read_text()
+        header = (metal/"p085_nax_header.metal").read_text()
+        self.attention = kernel("p138_selected_centered_qk", names, ["O", "DebugDots"], body, header)
+        self.compact = self._query_sizes = self._active_groups = None
+        if turbo:
+            self.compact = kernel("h3_turbo_compact_queries", names + ["Active"], ["O", "DebugDots"],
+                                  "#define H3_COMPACT_QUERIES 1\n" + body, header)
 
     def pack(self, q, k, v, idx, num, g):
         import mlx.core as mx
@@ -110,10 +126,23 @@ class SmoothQKSparse:
     def run_packed(self, packed, scales, correction, sizes, idx, num, g, scale, *, debug=False):
         import mlx.core as mx
         heads,n,_=packed[0].shape
-        return self.attention(inputs=[*packed,*scales,correction,mx.contiguous(idx),mx.contiguous(num),sizes,mx.array([scale],mx.float32)],
+        inputs = [*packed, *scales, correction, mx.contiguous(idx), mx.contiguous(num),
+                  sizes, mx.array([scale], mx.float32)]
+        operation, threads = self.attention, g.num_video_tiles * 128
+        # Dot diagnostics include padding. Use the full kernel for that contract.
+        if self.compact is not None and not debug:
+            lengths = np.asarray(g.variable_block_sizes[g.num_prefix_tiles:])
+            if lengths.shape != (g.num_video_tiles,):
+                raise ValueError("Inconsistent video query lengths.")
+            if self._query_sizes is None or not np.array_equal(lengths, self._query_sizes):
+                self._active_groups = mx.array(compact_query_groups(lengths))
+                self._query_sizes = lengths.copy()
+            inputs.append(self._active_groups)
+            operation, threads = self.compact, self._active_groups.size * 32
+        return operation(inputs=inputs,
             template=[("T",mx.bfloat16),("HEADS",heads),("TOKEN_COUNT",n),("PREFIX_TILE_COUNT",g.num_prefix_tiles),
                 ("VIDEO_TILE_COUNT",g.num_video_tiles),("K_MAX",idx.shape[-1]),("DEBUG",debug)],
-            grid=(g.num_video_tiles*128,heads,1),threadgroup=(128,1,1),
+            grid=(threads,heads,1),threadgroup=(128,1,1),
             output_shapes=[(heads,n,128),(heads,g.num_video_tiles,idx.shape[-1],64,64) if debug else (1,)],
             output_dtypes=[mx.bfloat16,mx.int32],init_value=0)
 

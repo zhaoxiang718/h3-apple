@@ -10,7 +10,8 @@
       "upstream_path": "fastvideo/mlx_runtime/minimax_h3.py",
       "upstream_sha256": "f361caf7310df83aba9fe7c927b2114f37f28b7b80bddb0983bb751695f02c62",
       "changes": [
-        "local package imports; explicit NAX sparse attention and bounded SwiGLU; optional explicit native shard loader for conversion; no sys.modules or global loader patches"
+        "Local package imports, NAX sparse attention, bounded SwiGLU, optional native conversion loader and optional Turbo kernels for rotary position encoding, modulation and residual updates",
+        "Turbo computes the independent text refiner once per request"
       ]
     },
     {
@@ -18,7 +19,7 @@
       "upstream_path": "fastvideo/mlx_runtime/minimax_h3_vsa.py",
       "upstream_sha256": "9787f144afa5237566a9afc66e8573e91b4264b96d1944d128d696d0b4f75420",
       "changes": [
-        "Package imports, Kablex routing and sparse dispatch through h3_apple.runtime.sparse; the product checks and rejects fallback."
+        "Package imports, Kablex routing and sparse dispatch through h3_apple.runtime.sparse. The product rejects fallback. Turbo gathers padded tiles directly and merges the fine and coarse outputs in packed row order."
       ]
     },
     {
@@ -26,7 +27,8 @@
       "upstream_path": "fastvideo/mlx_runtime/minimax_h3_video_vae.py",
       "upstream_sha256": "0dcb8f0e7ae8b10de4e60cd5be06246542747334f3a8a121ec9f321413d4bbf4",
       "changes": [
-        "package import paths; see git history for explicit runtime integration"
+        "Local package imports and bounded synchronization for the Turbo X2 decoder",
+        "A still-image encoder mode that accepts one temporal kernel plane and preserves 3D convolution"
       ]
     },
     {
@@ -42,7 +44,8 @@
       "upstream_path": "fastvideo/mlx_runtime/minimax_h3_conditioner.py",
       "upstream_sha256": "652f2b5352cf1d1aa63de25e8c40c7e910c970774917e0baa3dc6b1630e524dc",
       "changes": [
-        "package import paths; see git history for explicit runtime integration"
+        "Local package imports, shared embedding reads, bounded asynchronous layer execution and deferred garbage collection for Turbo",
+        "Lazy BF16 language tensor reads with per-request shard release and FP32 expansion"
       ]
     },
     {

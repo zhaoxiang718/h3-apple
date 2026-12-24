@@ -25,7 +25,7 @@ def image_noise(reference_rows, layout, seed):
 
 
 def sample_image(dit, text_rows, condition_rows, layout, initial_video, initial_audio, *, observer=None,
-                 video_shift=12, renoise_seed=None):
+                 video_shift=12, renoise_seed=None, turbo_ops=None):
     """Return only generated rows. The reference prefix never enters the solver."""
     if layout.num_condition_audio_rows or not layout.num_condition_video_rows:
         raise ValueError("This sampler supports image references only.")
@@ -62,10 +62,17 @@ def sample_image(dit, text_rows, condition_rows, layout, initial_video, initial_
         dit.on_block = observer.block
         observer.capture("initial-inputs", lambda: dict(video=video, audio=audio, condition=condition, text=text))
     x_v, x_a, fixed, text = [mx.array(x) for x in (video, audio, condition, text)]
+    forward_options = {}
+    if turbo_ops is not None:
+        # Only the input text refiner is independent of solver state. Keep
+        # its output local to this request, never in the resident model.
+        refined = dit.refine_text(text)
+        mx.eval(refined)
+        forward_options.update(turbo_ops=turbo_ops, refined_text=refined)
     for index, (times, inverse) in enumerate(schedule):
         packed_video = mx.concatenate([fixed, x_v])
         velocity_v, velocity_a = dit.forward_with_cache(packed_video, x_a, text, layout=layout,
-            step_timesteps=times, row_timestep_inverse=inverse, step_index=index)
+            step_timesteps=times, row_timestep_inverse=inverse, step_index=index, **forward_options)
         mx.eval(velocity_v, velocity_a)
         if not all(bool(mx.all(mx.isfinite(x))) for x in (velocity_v, velocity_a)):
             raise ValueError(f"Nonfinite Ref2VA velocity at step {index}.")

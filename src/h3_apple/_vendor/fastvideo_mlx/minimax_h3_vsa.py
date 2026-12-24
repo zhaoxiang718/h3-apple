@@ -698,6 +698,7 @@ def h3_vsa_attention(
     impl: VSAImpl = "auto",
     stats: MiniMaxH3VSAStats | None = None,
     routing_mode: str = "fasth3",
+    turbo_ops=None,
 ):
     """Packed ``[S, H, D]`` VSA attention. Falls back to dense SDPA when sparsity is 0."""
     import mlx.core as mx
@@ -722,11 +723,16 @@ def h3_vsa_attention(
             stats.video_keep = geometry.num_video_tiles
         return _dense_sdpa(query, key, value, scale)
 
-    q_tiled = _tile_hidden(query, geometry)
-    k_tiled = _tile_hidden(key, geometry)
-    v_tiled = _tile_hidden(value, geometry)
-    q_pooled = _pool_tiles(q_tiled, geometry.variable_block_sizes, geometry.tile_elems)
-    k_pooled = _pool_tiles(k_tiled, geometry.variable_block_sizes, geometry.tile_elems)
+    if turbo_ops is None:
+        q_tiled = _tile_hidden(query, geometry)
+        k_tiled = _tile_hidden(key, geometry)
+        v_tiled = _tile_hidden(value, geometry)
+        q_pooled = _pool_tiles(q_tiled, geometry.variable_block_sizes, geometry.tile_elems)
+        k_pooled = _pool_tiles(k_tiled, geometry.variable_block_sizes, geometry.tile_elems)
+    else:
+        q_tiled, q_pooled = turbo_ops.gather_pool(query, geometry)
+        k_tiled, k_pooled = turbo_ops.gather_pool(key, geometry)
+        v_tiled, v_pooled = turbo_ops.gather_pool(value, geometry, head_major=True)
     scores = (q_pooled @ k_pooled.transpose(0, 2, 1)) / (dim**0.5)
 
     k_vid = compute_topk(sparsity, geometry.num_video_tiles)
@@ -765,10 +771,10 @@ def h3_vsa_attention(
             from h3_apple.runtime.sparse import simd_block_sparse
 
             try:
-                video_tiled = simd_block_sparse(q_tiled, k_tiled, v_tiled, block_idx, block_num, geometry, scale)
+                sparse_full = simd_block_sparse(q_tiled, k_tiled, v_tiled, block_idx, block_num, geometry, scale)
                 # MLX compiles and executes custom Metal kernels lazily.
-                mx.eval(video_tiled)
-                video_tiled = video_tiled[n_prefix_pad:]
+                mx.eval(sparse_full)
+                video_tiled = sparse_full[n_prefix_pad:]
             except Exception as error:
                 raise RuntimeError("Ours sparse attention failed; no dense fallback is enabled") from error
         elif _reference_full_mask_fits(geometry, heads):
@@ -786,6 +792,15 @@ def h3_vsa_attention(
             video_tiled = _reference_gather_sdpa(q_tiled, k_tiled, v_tiled, block_idx, geometry, scale,
                                                 block_num if routing_mode == "kablex" else None)
         video_tiled = video_tiled.astype(query.dtype)
+        if (turbo_ops is not None and chosen == "simd" and routing_mode == "kablex"
+                and gate_compress is not None):
+            # The values and their FP32 tile means were computed together.
+            coarse = mx.softmax(scores, axis=-1) @ v_pooled
+            if stats is not None:
+                stats.impl = chosen
+            # Keep prefix padding on the sparse view so the output packer
+            # can read all heads without first rearranging an entire tile set.
+            return turbo_ops.combine(coarse, gate_compress, geometry, prefix_out, sparse_full)
         prefix_tiled = mx.concatenate([
             prefix_out,
             mx.zeros((1, heads, dim), dtype=query.dtype),

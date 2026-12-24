@@ -12,8 +12,11 @@ BF16 and never becomes resident. Tensors are read per-key from the safetensors
 shards and only the pieces a given forward needs are materialized:
 
 - token embedding table row-gathered per batch (full table never copied);
-- one decoder layer (~1 GB BF16) resident at a time, computed in FP32,
-  released before the next layer loads;
+- the standard path processes one decoder layer (~1 GB BF16) at a time,
+  expanding weights to FP32 before the next layer loads.
+
+The optional 128 GiB Turbo path submits several FP32 layers at a time,
+retaining at most two dictionaries of lazy MLX tensors during a request.
 The forward pass uses MLX. Tokenization uses the Transformers tokenizer API.
 """
 
@@ -21,7 +24,9 @@ from __future__ import annotations
 
 import gc
 import json
+from collections import OrderedDict
 from dataclasses import dataclass
+from math import prod
 from pathlib import Path
 
 import numpy as np
@@ -74,6 +79,8 @@ class _ShardIndex:
     """
 
     def __init__(self, component_dir: Path):
+        self.defer_cast = False
+        self._mlx_shards = OrderedDict()
         component_dir = Path(component_dir)
         index_path = component_dir / "model.safetensors.index.json"
         self.key_to_shard: dict[str, str] = {}
@@ -110,14 +117,46 @@ class _ShardIndex:
         header, data_start = self._header_cache[shard]
         return _read_safetensors_bf16(shard, key, header, data_start)
 
+    def _language_tensor(self, shard, key, header, start):
+        """Read one BF16 array lazily and expand to FP32 with its layer."""
+        info = header[key]
+        shape = info["shape"]
+        first, last = info["data_offsets"]
+        if (len(shape) not in (1, 2) or not all(type(v) is int and v > 0 for v in shape)
+                or type(first) is not int or type(last) is not int or first < 0
+                or last - first != 2 * prod(shape) or start + last > Path(shard).stat().st_size):
+            raise ValueError(f"Invalid language weight geometry for {key}.")
+        # Consecutive projections can straddle shards. Retain two lazy
+        # dictionaries at most and drop consumed entries immediately.
+        active = self._mlx_shards
+        if shard not in active or key not in active[shard]:
+            active.pop(shard, None)
+            if len(active) == 2:
+                active.popitem(last=False)
+            tensors = mx.load(shard, format="safetensors")
+            if not isinstance(tensors, dict) or key not in tensors:
+                raise ValueError(f"Missing language weight {key}.")
+            active[shard] = tensors
+        active.move_to_end(shard)
+        value = active[shard].pop(key)
+        if value.dtype != mx.bfloat16 or value.shape != tuple(shape):
+            raise ValueError(f"Language weight {key} differs from the header.")
+        return value.astype(mx.float32)
+
+    def release_shards(self) -> None:
+        self._mlx_shards.clear()
+
     def get_mlx(self, key: str) -> mx.array:
         """Read one weight in FP32 without expanding BF16 on the CPU."""
         shard = self.key_to_shard[key]
         header, data_start = self._header_cache[shard]
         if header[key]["dtype"] != "BF16":
             return mx.array(np.asarray(self.get(key), dtype=np.float32))
+        if self.defer_cast:
+            return self._language_tensor(shard, key, header, data_start)
         raw = _read_bf16_words(shard, key, header, data_start)
-        weight = mx.array(raw).view(mx.bfloat16).astype(mx.float32)
+        compact = mx.array(raw).view(mx.bfloat16)
+        weight = compact.astype(mx.float32)
         # Finish each cast before constructing the layer graph, releasing its
         # BF16 input instead of retaining a second copy of every layer weight.
         mx.eval(weight)
@@ -129,6 +168,7 @@ class _ShardIndex:
         return _read_safetensors_row(shard, key, row, header, data_start)
 
     def close(self) -> None:
+        self.release_shards()
         gc.collect()
 
 
@@ -236,6 +276,7 @@ class StreamedMiniMaxH3TextConditioner:
         self.config = ConditionerConfig.from_config_json(self.component_dir / "config.json")
         self.index = _ShardIndex(self.component_dir)
         self.tokenizer = self._load_tokenizer(tokenizer_dir)
+        self.turbo_attention = None
 
     def _load_tokenizer(self, tokenizer_dir: str | Path | None):
         from transformers import AutoTokenizer
@@ -275,7 +316,8 @@ class StreamedMiniMaxH3TextConditioner:
         return self.encode_presentation(token_ids, tags, positions)
 
     def encode_presentation(self, token_ids, tags, positions, *, visual_features=None,
-                            visual_mask=None, deepstack_features=(), layer_callback=None):
+                            visual_mask=None, deepstack_features=(), layer_callback=None,
+                            collect_each_layer=True):
         """Encode explicit H3 presentation tokens without truncation or a chat template.
 
         DiT modality tags include vision boundary tokens. ``visual_mask`` only
@@ -311,15 +353,17 @@ class StreamedMiniMaxH3TextConditioner:
 
         # Embedding rows gathered individually; the (151936, 5120) table is
         # never fully materialized.
-        rows = []
-        for token in token_ids:
-            key = "model.language_model.embed_tokens.weight"
-            rows.append(self.index.get_row(key, token))
+        # Fetch repeated tokens (particularly the image padding) once per call.
+        # np.stack below copies each row, so the output has no shared storage.
+        key = "model.language_model.embed_tokens.weight"
+        embeddings = {token: self.index.get_row(key, token) for token in dict.fromkeys(token_ids)}
+        rows = [embeddings[token] for token in token_ids]
         hidden = mx.array(np.stack(rows).astype(np.float32))
         if visual_indices is not None:
             hidden[visual_indices] = mx.array(visual_features, dtype=mx.float32)
-        del rows
-        gc.collect()
+        del rows, embeddings
+        if collect_each_layer:
+            gc.collect()
 
         if cfg.num_layers <= TEXT_ENCODER_LAYER:
             raise ValueError(f"Conditioner needs > {TEXT_ENCODER_LAYER} layers, has {cfg.num_layers}.")
@@ -327,12 +371,20 @@ class StreamedMiniMaxH3TextConditioner:
             hidden = self._decoder_layer(layer, hidden, cos, sin)
             if layer < len(deepstack_features):
                 hidden[visual_indices] = hidden[visual_indices] + mx.array(deepstack_features[layer], dtype=mx.float32)
-            # Per-layer sync: without this the whole 50-layer graph accumulates
-            # and the machine runs out of memory (same failure mode as the DiT).
-            mx.eval(hidden)
+            # Always submit each layer. In Turbo, wait after at most four
+            # submissions and at the end. This bounds outstanding work without
+            # keeping the 46 GiB text stack resident across requests.
+            if (not self.index.defer_cast or layer_callback is not None
+                    or (layer + 1) % 4 == 0 or layer == TEXT_ENCODER_LAYER - 1):
+                mx.eval(hidden)
+            else:
+                mx.async_eval(hidden)
             if layer_callback is not None:
                 layer_callback(layer, np.asarray(hidden).copy())
-            gc.collect()
+            # The MLX evaluation above bounds the graph. In a dedicated Turbo
+            # worker we can collect cycles once at the end of conditioning.
+            if collect_each_layer:
+                gc.collect()
 
         return np.asarray(hidden).astype(np.float32), tags
 
@@ -371,18 +423,19 @@ class StreamedMiniMaxH3TextConditioner:
         query = _apply_mrope(query, cos, sin)
         key = _apply_mrope(key, cos, sin)
 
-        # GQA: repeat KV heads.
-        repeats = heads // kv_heads
-        key = mx.repeat(key, repeats, axis=1)
-        value = mx.repeat(value, repeats, axis=1)
-
-        scores = (query.transpose(1, 0, 2) @ key.transpose(1, 2, 0)) * head_dim**-0.5
-        mask = mx.triu(mx.ones((seq_len, seq_len), dtype=mx.bool_), k=1)
-        scores = mx.where(mask[None], mx.array(-np.inf, dtype=scores.dtype), scores)
-        attended = mx.softmax(scores, axis=-1) @ value.transpose(1, 0, 2)
-        # Attention is head-major here: (heads, sequence, head_dim).  Restore
-        # sequence-major ordering before concatenating heads for o_proj.
-        attended = attended.transpose(1, 0, 2)
+        attended = None
+        if self.turbo_attention is not None:
+            attended = self.turbo_attention(query, key, value)
+        if attended is None:
+            # Original GQA path, including lengths outside the Turbo kernels.
+            repeats = heads // kv_heads
+            key = mx.repeat(key, repeats, axis=1)
+            value = mx.repeat(value, repeats, axis=1)
+            scores = (query.transpose(1, 0, 2) @ key.transpose(1, 2, 0)) * head_dim**-0.5
+            mask = mx.triu(mx.ones((seq_len, seq_len), dtype=mx.bool_), k=1)
+            scores = mx.where(mask[None], mx.array(-np.inf, dtype=scores.dtype), scores)
+            attended = mx.softmax(scores, axis=-1) @ value.transpose(1, 0, 2)
+            attended = attended.transpose(1, 0, 2)
         attn_out = _linear(attended.reshape(seq_len, -1), w("self_attn.o_proj.weight"))
         hidden = residual + attn_out
 

@@ -94,6 +94,52 @@ prompt. Exact speech, timing, identity and continuity remain model limitations.
 
 Native output requires `x2=False` and `resolution="576p"` or `"768p"`.
 
+## Fast sessions
+
+`generate()` automatically accelerates Fast VSA renders on a 40-core M5 Max
+with 128 GiB. Use `duration=8.5`, for example, to generate 204 frames.
+Each call releases its worker when it finishes.
+
+For several clips in a row, `TurboSession` keeps the model weights loaded.
+You can change the duration, orientation, prompt, images and seed between calls.
+
+```python
+from h3_apple import TurboSession
+
+with TurboSession() as session:
+    for prompt, image, seconds in [
+        ("A breeze rustles the leaves in Picture 1. Birds chirp.", "tree.jpg", 5),
+        ("Rain ripples the pond in Picture 1. Soft thunder.", "pond.jpg", 8.5),
+    ]:
+        clip = session.generate(prompt, reference_images=[image], duration=seconds)
+        print(clip.video_path)
+```
+
+The first request starts an isolated worker. Later requests reuse model
+weights and process every prompt and reference image again. Each run keeps
+the four Fast sampling steps, X2 decoding, 24 fps and 32 kHz stereo. The
+run record's `turbo.warm` field tells you whether the worker was reused.
+The `turbo.single` field identifies a one-shot call.
+
+The `turbo` entry is present only when acceleration ran. The standard
+deviation in `video_std` can differ in the last decimal places because the
+accelerated runtime uses an integer histogram of every delivered RGB byte.
+
+For end-to-end timing, measure the entire `session.generate()` call, including
+preparation checks. Report the first and subsequent requests separately.
+
+Pass custom `model_dir`, `x2_model_dir` and `allow_large_download` options to
+`TurboSession()`. Each call accepts `prompt` or `prompt_file`, `reference_images`,
+`seed`, `aspect_ratio`, `output`, `on_progress`, `diagnostics` and `timeout`.
+Sessions require `quality="fast"`, `mode="VSA"` and 128 GiB.
+The duration defaults to five seconds and accepts 5–15 seconds at whole 24 fps frames.
+
+Run one request at a time. The worker reserves the H3 device lock until the
+context exits, you call `close()`, a run fails or 90 idle seconds pass.
+After idle expiry the next request starts a fresh worker. Changes to pinned
+model files invalidate the session's worker. The existing `generate()` API
+continues to release its worker after each request.
+
 ## Super-resolution
 
 Use `generate(..., quality="high", upscale=True)` for Dense generation and restoration, or

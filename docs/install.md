@@ -10,19 +10,22 @@
 
 ## 1. Install
 
-Install the 0.9.0 release wheel in a Python 3.11 Conda environment.
+Install the 0.10.0 release wheel in a Python 3.11 Conda environment.
 
 ```sh
 conda create -n h3 -c conda-forge python=3.11 ffmpeg=8.1.2 pip -y
 conda activate h3
-python -m pip install https://github.com/RhinoQ/h3-apple/releases/download/v0.9.0/h3_apple-0.9.0-py3-none-any.whl
+python -m pip install https://github.com/zhaoxiang718/h3-apple/releases/download/v0.10.0/h3_apple-0.10.0-py3-none-any.whl
 ```
 
 One environment supports generation and super-resolution. No compiler is needed.
+If you already use 0.9.0, install the new wheel in your existing environment.
+Fast reuses your prepared models and selects the accelerated runtime automatically
+on a 40-core M5 Max with 128 GiB.
 
 ## 2. Generate
 
-Save the sample as `rabbit.png`, or substitute your own image path. [Download the rabbit reference](https://raw.githubusercontent.com/RhinoQ/h3-apple/885a874c76664d0781337950d9ddc6ece0ee548e/features/fan-wardrobe/refs/01-rest-3d.png)
+Save the sample as `rabbit.png`, or substitute your own image path. [Download the rabbit reference](https://raw.githubusercontent.com/zhaoxiang718/h3-apple/885a874c76664d0781337950d9ddc6ece0ee548e/features/fan-wardrobe/refs/01-rest-3d.png)
 
 ```sh
 h3 generate --image rabbit.png --output rabbit.mp4 \

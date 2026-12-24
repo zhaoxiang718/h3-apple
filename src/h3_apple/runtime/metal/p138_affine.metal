@@ -70,6 +70,29 @@ static inline void gemm_u8q_impl(
 
   for (int g0 = gbeg; g0 < gend; g0 += STRIP) {
     threadgroup_barrier(mem_flags::mem_threadgroup);
+#ifdef H3_TURBO_SCALES
+    // Turbo only dispatches this specialization for K divisible by 256.
+    // Each row has G divisible by four, so vector loads are aligned even
+    // in the final partial strip. Staging original BF16 values is exact.
+    static_assert(BITS == 8 && UB_MMA && CMODE == 1 && !SPLIT && STRIP == 16,
+                  "Turbo requires U8, CMODE 1 and sixteen scale groups");
+    threadgroup bfloat* staged = (threadgroup bfloat*)Ss;
+    for (int i = int(lid); i < STRIP * SW / 4; i += SG * 32) {
+      const int which = i / (STRIP / 4);
+      const int j = (i % (STRIP / 4)) * 4;
+      const int g = g0 + j;
+      const int row = which < BM ? m0 + which : n0 + which - BM;
+      const int bound = which < BM ? M : N;
+      bfloat4 scale = bfloat4(0);
+      if (g < gend && row < bound) {
+        const int64_t at = int64_t(row) * G + g;
+        if (which < BM) scale = *((const device bfloat4*)(as + at));
+        else scale = *((const device bfloat4*)(ws + at));
+      }
+#pragma clang loop unroll(full)
+      for (int k = 0; k < 4; ++k) staged[(j + k) * SW + which] = scale[k];
+    }
+#else
     for (int e = (int)lid; e < STRIP * SW; e += SG * 32) {
       const int sidx = e / SW, r = e - sidx * SW;
       const int g = g0 + sidx;
@@ -99,6 +122,7 @@ static inline void gemm_u8q_impl(
       }
       Ss[e] = v;
     }
+#endif
     threadgroup_barrier(mem_flags::mem_threadgroup);
     for (int sidx = 0; sidx < STRIP; ++sidx) {
       const int g = g0 + sidx;
@@ -106,6 +130,14 @@ static inline void gemm_u8q_impl(
       auto mX = tX.slice(g * KC, m0);
       auto mW = tW.slice(g * KC, n0);
       op.run(mX, mW, cP);
+#ifdef H3_TURBO_SCALES
+#pragma clang loop unroll(full)
+      for (int i = 0; i < CAP; ++i) {
+        const float a = float(staged[sidx * SW + lr[i]]);
+        const float s = float(staged[sidx * SW + BM + lc[i]]);
+        facc[i] += a * s * (float)cP[(uint16_t)i];
+      }
+#else
       const threadgroup int* sa = Ss + sidx * SW;
       const threadgroup int* su = sa + BM;             // per-group form
       const threadgroup int* ss = sa + NR * BM;
@@ -124,6 +156,7 @@ static inline void gemm_u8q_impl(
                      u * as_type<float>(sb[lc[i]]);
         }
       }
+#endif
     }
   }
 
@@ -172,6 +205,30 @@ static inline void gemm_u8q_impl(
     }
   }
 
+#ifdef H3_TURBO_SCALES
+  // Use a wide store only when the cooperative tensor reports one aligned
+  // run of four outputs. A different layout or a partial group is safe.
+#pragma clang loop unroll(full)
+  for (int i = 0; i < CAP; i += 4) {
+    const int gm = m0 + int(lr[i]);
+    const int gn = n0 + int(lc[i]);
+    const bool same_row = lr[i + 1] == lr[i] && lr[i + 2] == lr[i] && lr[i + 3] == lr[i];
+    const bool consecutive = lc[i + 1] == lc[i] + 1 && lc[i + 2] == lc[i] + 2 && lc[i + 3] == lc[i] + 3;
+    if (same_row && consecutive && ((N | gn) & 3) == 0 && gn + 3 < N) {
+      if (gm < M) {
+        const long at = long(gm) * N + gn;
+        const float4 values = float4(facc[i], facc[i + 1], facc[i + 2], facc[i + 3]);
+        *((device bfloat4*)(y + at)) = bfloat4(values);
+      }
+    } else {
+#pragma clang loop unroll(full)
+      for (int j = 0; j < 4; ++j) {
+        const int r = m0 + int(lr[i + j]), c = n0 + int(lc[i + j]);
+        if (r < M && c < N) y[long(r) * N + c] = bfloat(facc[i + j]);
+      }
+    }
+  }
+#else
 #pragma clang loop unroll(full)
   for (int i = 0; i < CAP; ++i) {
     const int gn = n0 + (int)lc[i], gm = m0 + (int)lr[i];
@@ -185,5 +242,6 @@ static inline void gemm_u8q_impl(
       }
     }
   }
+#endif
 }
 

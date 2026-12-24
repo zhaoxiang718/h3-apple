@@ -7,7 +7,7 @@ _active = False
 
 
 class Dispatch:
-    def __init__(self, dit, *, attention="vsa"):
+    def __init__(self, dit, *, attention="vsa", prepared=None):
         if attention not in ("vsa", "dense"):
             raise ValueError("Unknown attention implementation.")
         from .._vendor.fastvideo_mlx import minimax_h3 as model
@@ -18,7 +18,10 @@ class Dispatch:
         self.old_model_attention = model._attention
         self.gates = {id(block["attn.to_gate_compress.weight"]) for block in dit.blocks
                       if "attn.to_gate_compress.weight" in block}
-        self.prepared = {}
+        # A resident worker owns exactly one model and pins its original
+        # weight objects. Never share activations or counters across calls.
+        self._resident = prepared is not None
+        self.prepared = {} if prepared is None else prepared
         self.preparation_seconds = 0.0
         self.projection = self.attention = None
         self.old_linear, self.old_attention = model.linear, sparse._implementation
@@ -36,16 +39,20 @@ class Dispatch:
         try:
             from .affine_native import NativeAffineW8A8
             from .qk_smooth import SmoothQKSparse
-            self.projection = NativeAffineW8A8(output_float32=False)
+            if self._resident:
+                self.projection = NativeAffineW8A8(output_float32=False, turbo=True)
+            else:
+                self.projection = NativeAffineW8A8(output_float32=False)
             started = time.perf_counter()
             for block in self.dit.blocks:
                 for name in KEYS:
                     weight = block[name]
-                    self.prepared[id(weight)] = self.projection.prepare(weight)
+                    if id(weight) not in self.prepared:
+                        self.prepared[id(weight)] = self.projection.prepare(weight)
             self.preparation_seconds = time.perf_counter() - started
             self.model.linear = self.linear
             if self.attention_kind == "vsa":
-                self.attention = SmoothQKSparse(inputs_prevalidated=True)
+                self.attention = SmoothQKSparse(inputs_prevalidated=True, turbo=self._resident)
                 self.sparse._implementation = self.attention
             else:
                 self.model._attention = self.dense_attention
@@ -78,6 +85,13 @@ class Dispatch:
         output = self.projection(x, prepared, packed=packed)
         return output if bias is None else output + bias
 
+    @property
+    def turbo_ops(self):
+        if self._resident:
+            from .turbo_kernels import TurboOps
+            return TurboOps(self)
+        return None
+
     def dense_attention(self, *args, **kwargs):
         if kwargs.get("use_rope"):
             if kwargs.get("vsa_geometry") is not None or kwargs.get("use_gate_compress"):
@@ -102,4 +116,5 @@ class Dispatch:
         self.model._attention = self.old_model_attention
         self.sparse._implementation = self.old_attention
         _active = False
-        self.prepared.clear()
+        if not self._resident:
+            self.prepared.clear()

@@ -19,6 +19,13 @@ defaults to five seconds for every quality. High needs 128 GiB;
 medium above five seconds needs 96 GiB. Fast retains the 64 GiB minimum.
 Only the 128 GiB host has been tested.
 
+On a 40-core M5 Max with 128 GiB, Fast automatically accelerates VSA generation
+at every supported duration. Use the same command for 5, 7, 8.5 or 15 seconds.
+The four sampling steps, X2 decoder and audio settings stay the same.
+Macs with less memory use the standard Fast implementation. SOL, Medium,
+High and optional restoration keep their previous behavior.
+For repeated renders see [Fast sessions](api.md#fast-sessions).
+
 For Fast and Medium, choose VSA or SOL with `--mode`:
 
 ```sh
@@ -76,7 +83,7 @@ restoration fails, retry with `h3 upscale --input scene.native.mp4`.
 
 ## Performance
 
-With the LightX2V v1.0 four-step weights, eight five-second scenes with three
+In 0.9.0, eight five-second LightX2V v1.0 scenes with three
 or four reference images took a median **4m 27s on Fast** and **9m 46s on
 Medium**. These full API times include generation, decoding and export on a
 40-core M5 Max with 128 GiB, default VSA and prepared models.
@@ -86,7 +93,7 @@ On the same Mac, a five-second Pika High dialogue scene with three references
 took **19m 22s** through the Python API. The High CLI generated and restored a
 different three-reference scene in **37m 17s**. Native generation took
 **18m 50s** and optional VOSR took **18m 18s**. Both were portrait videos.
-[Watch the High scenes](https://rhinoq.github.io/h3-apple/?release=0.9.0#high-dialogue).
+[Watch the High scenes](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0#high-dialogue).
 
 The earlier 0.7.0 benchmark used LightX2V v0.1 on the same hardware.
 
@@ -98,7 +105,7 @@ The earlier 0.7.0 benchmark used LightX2V v0.1 on the same hardware.
 These are full API calls from the 0.7.0 benchmark: 12 scenes, one run per
 configuration. X2 delivers **2.07× VSA / 1.91× SOL** median speedups within
 matched scenes. Quality varies by scene. These times exclude VOSR restoration.
-[See all 48 videos, scores and inputs](https://rhinoq.github.io/h3-apple/#results).
+[See all 48 videos, scores and inputs](https://zhaoxiang718.github.io/h3-apple/#results).
 
 Fast uses the selected backend at 544p/X2; medium uses it at native 768p.
 Changing the default does not change either inference implementation. The table
@@ -115,7 +122,7 @@ model setup; it is not a median. Both stages include loading, decoding and expor
 Install the [Ref2VA skill](../skills/h3-apple-ref2va-prompting/SKILL.md):
 
 ```text
-$skill-installer install from https://github.com/RhinoQ/h3-apple/tree/main/skills/h3-apple-ref2va-prompting
+$skill-installer install from https://github.com/zhaoxiang718/h3-apple/tree/main/skills/h3-apple-ref2va-prompting
 ```
 
 Attach images and invoke `$h3-apple-ref2va-prompting` with your brief.

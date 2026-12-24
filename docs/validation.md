@@ -6,7 +6,7 @@ The installed 0.9.0 wheel passed **441 tests**, including GPU and large-array
 checks. All 101 package files match source and the wheel used to generate the
 six scenes below. Both CLI and Python resolved all six requests identically.
 The VSA, SOL and Pika model directories passed identity and checksum checks.
-[Full settings and measurements](evidence/v0.9.0-qualification.json) · [Watch the six scenes](https://rhinoq.github.io/h3-apple/?release=0.9.0).
+[Full settings and measurements](evidence/v0.9.0-qualification.json) · [Watch the six scenes](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0).
 
 | Scene | Preset and interface | References | Generated output |
 | --- | --- | ---: | --- |
@@ -129,7 +129,7 @@ benchmark's decoded RGB and audio PCM. Packaging changed the engine URL, not its
 
 ## Fresh cinematic benchmark
 
-[Benchmark 0.3.0](https://rhinoq.github.io/h3-apple/) compares **12 scenes × 4 configurations**:
+[Benchmark 0.3.0](https://zhaoxiang718.github.io/h3-apple/) compares **12 scenes × 4 configurations**:
 VSA/SOL at native 768p and 544p + X2. All 48 videos were generated on one frozen
 0.7.0 build. Prompts, references, settings, failures and replay files are public.
 
@@ -162,11 +162,11 @@ from the current benchmark.
 | 0.7.0 | [Earlier five-case comparison](evidence/v0.7.0-benchmark.json); [X2 integration](evidence/v0.7.0-x2-integration.json), including the removed 768p + X2 route |
 | 0.6.0 | [Performance](evidence/v0.6.0-VSA-performance.json): 1.0235× paired median, below the 1.03× target; [CLI/API and conversion](evidence/v0.6.0-release.json) |
 | 0.5.3 | [LightX2V adoption and replay](evidence/v0.5.3-release.json); non-blind frame review |
-| 0.5.2 | [Archived generation/restoration checks](https://github.com/RhinoQ/h3-apple/blob/v0.5.2/docs/validation.md) |
+| 0.5.2 | [Archived generation/restoration checks](https://github.com/zhaoxiang718/h3-apple/blob/v0.5.2/docs/validation.md) |
 | 0.5.1 | [Decoder checks](evidence/v0.5.1-performance.json): whole-generation speed gate failed; [installation](evidence/v0.5.1-release.json) |
 | 0.5.0 | [Conda CLI/API](evidence/v0.5.0-conda.json); [native integration](evidence/v0.5.0.json) |
 | 0.4.0 | [Preparation and generation](evidence/v0.4.0.json) |
-| ≤0.3.0 | [Versioned history](https://github.com/RhinoQ/h3-apple/tree/v0.3.0/docs/validation.md) |
+| ≤0.3.0 | [Versioned history](https://github.com/zhaoxiang718/h3-apple/tree/v0.3.0/docs/validation.md) |
 
 Numerical correctness, execution, visual quality and performance require separate
 evidence. Equal seeds do not guarantee equal pixels across modes, builds or hardware.

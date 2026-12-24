@@ -3,6 +3,8 @@
 from .api import DownloadApprovalRequired, GenerationRequest, GenerationResult, generate, resolve
 
 from .upscale import upscale, UpscaleResult
+from .turbo import TurboSession
 
-__version__ = "0.9.0"
-__all__ = ["generate", "resolve", "upscale", "GenerationRequest", "GenerationResult", "UpscaleResult", "DownloadApprovalRequired"]
+__version__ = "0.10.0"
+__all__ = ["generate", "resolve", "upscale", "GenerationRequest", "GenerationResult",
+           "UpscaleResult", "DownloadApprovalRequired", "TurboSession"]

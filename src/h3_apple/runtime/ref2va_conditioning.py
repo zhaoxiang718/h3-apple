@@ -66,11 +66,15 @@ def image_presentation(tokenizer, prompt: str, grids, *, merge_size: int = 2) ->
                              np.concatenate(positions, axis=1), np.asarray(masks, dtype=np.bool_))
 
 
-def qwen_image_inputs(processor_dir: Path, images):
+def qwen_image_inputs(processor_dir: Path, images, *, resident=None):
     from transformers import AutoProcessor
     if any(image.mode != "RGB" for image in images):
         raise ValueError("Prepare RGB images once before passing them to both encoders.")
-    processor = AutoProcessor.from_pretrained(str(processor_dir), local_files_only=True)
+    processor = resident.get("processor") if resident is not None else None
+    if processor is None:
+        processor = AutoProcessor.from_pretrained(str(processor_dir), local_files_only=True)
+        if resident is not None:
+            resident["processor"] = processor
     result = processor.image_processor(images=images, return_tensors="pt")
     # A second resize would make Qwen and H3 see different reference geometry.
     grids = result["image_grid_thw"]
@@ -81,7 +85,7 @@ def qwen_image_inputs(processor_dir: Path, images):
     return result
 
 
-def qwen_vision_features(component_dir: Path, pixel_values, grid_thw):
+def _vision_tower(component_dir):
     """Official Transformers vision tower on CPU, loading only its 351 tensors."""
     import torch
     from transformers.models.qwen3_vl.configuration_qwen3_vl import Qwen3VLVisionConfig
@@ -97,12 +101,23 @@ def qwen_vision_features(component_dir: Path, pixel_values, grid_thw):
     model.load_state_dict(weights, strict=True, assign=True)
     model.rotary_pos_emb = Qwen3VLVisionRotaryEmbedding(config.hidden_size // config.num_heads // 2)
     model.eval()
+    return model
+
+
+def qwen_vision_features(component_dir: Path, pixel_values, grid_thw, *, resident=None):
+    import torch
+    model = resident.get("vision") if resident is not None else None
+    if model is None:
+        model = _vision_tower(component_dir)
+        if resident is not None:
+            resident["vision"] = model
     with torch.inference_mode():
         result = model(pixel_values.to(device="cpu", dtype=torch.float32), grid_thw.to("cpu"))
     features = result.pooler_output.numpy().copy()
     deepstack = [value.numpy().copy() for value in result.deepstack_features]
-    del model, weights, result
-    index.close(); gc.collect()
+    del model, result
+    if resident is None:
+        gc.collect()
     return features, deepstack
 
 
@@ -113,7 +128,19 @@ def native_vae_encoder_key(key: str) -> str:
     return key.replace(".nin_shortcut.", ".conv_shortcut.")
 
 
-def load_native_image_vae(vae_dir: Path):
+def _encoder_kernel(name: str, value: np.ndarray, *, keyframe_only: bool):
+    """Keep the 3D kernel axis even when only its last plane contributes."""
+    if keyframe_only:
+        # The two preceding frames are zero. Shortcuts and the quantizer
+        # have no temporal padding and already contain a single plane.
+        expected = 1 if name.startswith("quant_conv.") or ".conv_shortcut." in name else 3
+        if value.shape[2] != expected:
+            raise ValueError(f"Unexpected temporal depth for {name}.")
+        value = value[:, :, -1:, :, :]
+    return np.ascontiguousarray(value.transpose(0, 2, 3, 4, 1))
+
+
+def load_native_image_vae(vae_dir: Path, *, keyframe_only=False):
     """Load the original FP32 encoder subset; never materialize decoder tensors."""
     import mlx.core as mx
     from .._vendor.fastvideo_mlx.minimax_h3_video_vae import MLXMiniMaxH3VideoVAE, MiniMaxH3VideoVAEConfigView
@@ -142,15 +169,15 @@ def load_native_image_vae(vae_dir: Path):
         value = index.get(key)
         if value.dtype != np.float32:
             raise ValueError("Native H3 VAE encoder parameters must be FP32.")
-        if value.ndim == 5:
-            value = np.ascontiguousarray(value.transpose(0, 2, 3, 4, 1))
         name = native_vae_encoder_key(key)
+        if value.ndim == 5:
+            value = _encoder_kernel(name, value, keyframe_only=keyframe_only)
         if name in weights:
             raise ValueError(f"Duplicate encoder parameter: {name}")
         weights[name] = mx.array(value)
         mx.eval(weights[name])
     index.close()
-    return MLXMiniMaxH3VideoVAE(weights, cfg, has_encoder=True)
+    return MLXMiniMaxH3VideoVAE(weights, cfg, has_encoder=True, keyframe_only=keyframe_only)
 
 
 def encode_image_latents(vae, image, *, return_intermediates=False):
@@ -173,30 +200,62 @@ def encode_image_latents(vae, image, *, return_intermediates=False):
     return np.asarray(latents)
 
 
-def encode_images(native, prepared, prompt, observer):
+def encode_images(native, prepared, prompt, observer, *, resident=None):
     import hashlib
     import mlx.core as mx
     from .._vendor.fastvideo_mlx.minimax_h3 import patchify_video_latents
     from .._vendor.fastvideo_mlx.minimax_h3_conditioner import StreamedMiniMaxH3TextConditioner
     metadata = {}
-    inputs = qwen_image_inputs(native / "processor", prepared)
-    features, deepstack = qwen_vision_features(native / "text_encoder",
-        inputs["pixel_values"], inputs["image_grid_thw"])
-    conditioner = StreamedMiniMaxH3TextConditioner(native / "text_encoder", native / "tokenizer")
+    inputs = qwen_image_inputs(native / "processor", prepared, resident=resident)
+
+    def vision():
+        return qwen_vision_features(native / "text_encoder",
+            inputs["pixel_values"], inputs["image_grid_thw"], resident=resident)
+
+    def image_rows():
+        vae = resident.get("image_vae") if resident is not None else None
+        if vae is None:
+            vae = load_native_image_vae(native / "video_vae", keyframe_only=resident is not None)
+            if resident is not None:
+                resident["image_vae"] = vae
+        return [patchify_video_latents(encode_image_latents(vae, image), (1, 2, 2))
+                for image in prepared]
+
+    if resident is not None:
+        # Only the vision tower uses the CPU thread. All MLX operations stay
+        # on the worker's main thread, including the original VAE posterior.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(vision)
+            encoded = image_rows()
+            features, deepstack = pending.result()
+        del pending
+    else:
+        features, deepstack = vision()
+    conditioner = resident.get("conditioner") if resident is not None else None
+    if conditioner is None:
+        conditioner = StreamedMiniMaxH3TextConditioner(native / "text_encoder", native / "tokenizer")
+        if resident is not None:
+            from .turbo_text import causal_attention
+            conditioner.index.defer_cast = True
+            conditioner.turbo_attention = causal_attention
+            resident["conditioner"] = conditioner
     try:
         presentation = image_presentation(conditioner.tokenizer, prompt,
                                            inputs["image_grid_thw"].numpy())
         text, tags = conditioner.encode_presentation(
             presentation.token_ids, presentation.tags, presentation.positions,
             visual_features=features, visual_mask=presentation.visual_mask,
-            deepstack_features=deepstack)
+            deepstack_features=deepstack, collect_each_layer=resident is None)
     finally:
-        conditioner.close()
+        if resident is None:
+            conditioner.close()
+        else:
+            conditioner.index.release_shards()
     del conditioner, features, deepstack, inputs
     gc.collect(); mx.clear_cache()
-    vae = load_native_image_vae(native / "video_vae")
-    encoded = [patchify_video_latents(encode_image_latents(vae, image), (1, 2, 2))
-               for image in prepared]
+    if resident is None:
+        encoded = image_rows()
     for image, rows in zip(prepared, encoded, strict=True):
         if rows.shape != ((image.height // 32) * (image.width // 32), 96):
             raise ValueError("An encoded reference does not match its image geometry.")

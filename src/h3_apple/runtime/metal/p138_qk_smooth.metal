@@ -18,7 +18,24 @@ const float V6NAX_SPARSE_DOT_SCALE=scale_value[0]*1.44269504089f;
 //   V6NAX_SPARSE_BD, V6NAX_SPARSE_WM, V6NAX_SPARSE_TQ, V6NAX_SPARSE_TD,
 //   V6NAX_SPARSE_TK, V6NAX_SPARSE_DOT_SCALE
 
-ulong3 tidl{threadgroup_position_in_grid.x,
+// One SIMD group computes 16 query rows. Turbo only schedules groups
+// with at least one valid row. Every group still uses its tile's original
+// key order and accumulates the exact same 32-key online softmax.
+#ifdef H3_COMPACT_QUERIES
+const uint start = threadgroup_position_in_grid.x * 4;
+const uint entry = Active[start + simdgroup_index_in_threadgroup];
+const uint query_id = entry / 4;
+const uint part = entry % 4;
+// The plan is monotone. Group-wide barriers are only legal when all
+// four SIMD groups use the same route and the same loop trip count.
+const bool same_route = Active[start] / 4 == Active[start + 3] / 4;
+if (query_id >= VIDEO_TILE_COUNT) return;
+#else
+const uint query_id = threadgroup_position_in_grid.x;
+const uint part = simdgroup_index_in_threadgroup;
+constexpr bool same_route = true;
+#endif
+ulong3 tidl{query_id,
             threadgroup_position_in_grid.y,
             threadgroup_position_in_grid.z};
 
@@ -59,7 +76,7 @@ using otile_t = NAXTile<float, V6NAX_SPARSE_TQ, V6NAX_SPARSE_TD>;
 otile_t Otile;
 Otile.clear();
 
-const short tm = 16 * V6NAX_SPARSE_TQ * simdgroup_index_in_threadgroup;
+const short tm = 16 * V6NAX_SPARSE_TQ * part;
 Q += tm * int(Q_seq_stride);
 
 constexpr short kRowsPT = otile_t::kRowsPerThread;
@@ -177,7 +194,7 @@ for (int route_half = 0; route_half < route_count * 2; ++route_half) {
     STEEL_PRAGMA_UNROLL
     for (short id = 0; id < V6NAX_SPARSE_TD; id += 2) {
       if (V6NAX_SPARSE_BD == 128) {
-        if (id == 4) {
+        if (id == 4 && same_route) {
           threadgroup_barrier(mem_flags::mem_none);
         }
       }
@@ -200,7 +217,7 @@ for (int route_half = 0; route_half < route_count * 2; ++route_half) {
 }
 
 // Normalize + store (Apple lines 461-481)
-threadgroup_barrier(mem_flags::mem_none);
+if (same_route) threadgroup_barrier(mem_flags::mem_none);
 metal::vec<float, kRowsPT> rcp;
 STEEL_PRAGMA_UNROLL
 for (short i = 0; i < kRowsPT; ++i) {

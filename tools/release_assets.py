@@ -31,7 +31,7 @@ def assemble(dist, engine, output, tag):
     engine_tag = spec.get('release_tag', tag)
     if not re.fullmatch(r'v\d+\.\d+\.\d+', engine_tag):
         raise ValueError('Engine release tag is invalid')
-    expected_url = f'https://github.com/RhinoQ/h3-apple/releases/download/{engine_tag}/{engine_name}'
+    expected_url = f'https://github.com/zhaoxiang718/h3-apple/releases/download/{engine_tag}/{engine_name}'
     if spec['url'] != expected_url:
         raise ValueError('Engine URL does not target the pinned release')
     data = engine.read_bytes()
@@ -81,7 +81,7 @@ def assemble(dist, engine, output, tag):
     (uploads / 'SHA256SUMS').write_text(''.join(f'{sha(p.read_bytes())}  {p.name}\n'
                                              for p in sorted(uploads.iterdir())))
     note_path = root / f'docs/releases/{version}.md'
-    base = f'https://github.com/RhinoQ/h3-apple/blob/{tag}/docs/releases/{version}.md'
+    base = f'https://github.com/zhaoxiang718/h3-apple/blob/{tag}/docs/releases/{version}.md'
     notes = re.sub(r'(\]\()([^\s)]+)(\))', lambda m: m[1] + urljoin(base, m[2]) + m[3], note_path.read_text())
     (output / 'release-notes.md').write_text(notes)
     print(json.dumps(manifest))

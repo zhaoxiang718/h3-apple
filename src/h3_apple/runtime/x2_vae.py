@@ -24,26 +24,39 @@ def pixel_shuffle(packed):
     return mx.contiguous(packed.reshape(b, 3, 2, 2, t, h, w).transpose(0, 1, 4, 5, 2, 6, 3)).reshape(b, 3, t, h * 2, w * 2)
 
 
-def decode_latents(latents, checkpoint, *, height, width, num_frames, observer=None, tiled=True):
+def decode_latents(latents, checkpoint, *, height, width, num_frames, observer=None, tiled=True,
+                   resident=None):
     """Shared VSA/SOL entry: normalized NCTHW latents, exactly one unwhitening."""
     from .._vendor.fastvideo_mlx.minimax_h3 import video_latent_num_frames
     expected = (1, 24, video_latent_num_frames(num_frames), height // 16, width // 16)
     if (height <= 0 or width <= 0 or height % 32 or width % 32
             or latents.shape != expected or not np.isfinite(latents).all()):
         raise ValueError("Invalid normalized X2 latent geometry or values.")
-    vae = load_x2(checkpoint, observer=observer)
+    vae = resident.get("x2_vae") if resident is not None else None
+    if vae is None:
+        vae = load_x2(checkpoint, observer=observer, compact=resident is not None)
+        if resident is not None:
+            resident["x2_vae"] = vae
+    else:
+        vae.observer = observer
     z = vae.denormalize_latents(mx.array(latents))
-    decoded = vae.decode(z, tiled=tiled, tile_sample_min_height=min(height, 256),
-                         tile_sample_min_width=min(width, 256))
-    preclamp = vae.denormalize_pixels(decoded)
-    if not bool(mx.all(mx.isfinite(preclamp)).item()):
-        raise ValueError("Video decoder produced nonfinite pixels.")
-    if observer is not None:
-        observer.capture("video-preclamp", lambda: {"pixels": np.asarray(preclamp)})
-    pixels = np.clip(np.asarray(preclamp), 0.0, 1.0)
+    try:
+        decoded = vae.decode(z, tiled=tiled, tile_sample_min_height=min(height, 256),
+                             tile_sample_min_width=min(width, 256))
+    finally:
+        vae.observer = None
+    if resident is not None and (observer is None or observer.directory is None):
+        frames = vae.rgb_frames(decoded)
+    else:
+        preclamp = vae.denormalize_pixels(decoded)
+        if not bool(mx.all(mx.isfinite(preclamp)).item()):
+            raise ValueError("Video decoder produced nonfinite pixels.")
+        if observer is not None:
+            observer.capture("video-preclamp", lambda: {"pixels": np.asarray(preclamp)})
+        pixels = np.clip(np.asarray(preclamp), 0.0, 1.0)
+        frames = (pixels[0].transpose(1, 2, 3, 0) * 255.0).astype(np.uint8)
     del vae, decoded, z
     gc.collect(); mx.clear_cache()
-    frames = (pixels[0].transpose(1, 2, 3, 0) * 255.0).astype(np.uint8)
     if frames.shape != (num_frames, height * 2, width * 2, 3):
         raise ValueError("Unexpected X2 output geometry.")
     return frames
@@ -75,12 +88,43 @@ class X2VideoVAE(core.MLXMiniMaxH3VideoVAE):
             self.observer.tile()
         return output
 
-    def denormalize_pixels(self, sample):
+    @staticmethod
+    def _packed_pixels(sample):
         mean = mx.array(np.repeat(np.asarray(core.PIXEL_MEAN, np.float32), 4).reshape(1, 12, 1, 1, 1))
         std = mx.array(np.repeat(np.asarray(core.PIXEL_STD, np.float32), 4).reshape(1, 12, 1, 1, 1))
-        return pixel_shuffle(sample.astype(mx.float32) * std + mean)
+        return sample.astype(mx.float32) * std + mean
 
-def load_x2(path, *, observer=None):
+    def denormalize_pixels(self, sample):
+        return pixel_shuffle(self._packed_pixels(sample))
+
+    def rgb_frames(self, sample):
+        """Clip and truncate before rearranging RGB into the final host layout."""
+        if sample.ndim != 5 or sample.shape[:2] != (1, 12):
+            raise ValueError("Expected a single X2 video with twelve packed channels.")
+        _, _, frames, height, width = sample.shape
+        if sample.size > 2**31 - 1:
+            # MLX 0.32 can address a short temporal view with signed 32-bit
+            # offsets even when the last color planes exceed that range.
+            # Slice on the host and send compact windows back to Metal.
+            source = np.asarray(sample)
+            result = np.empty((frames, height * 2, width * 2, 3), dtype=np.uint8)
+            for start in range(0, frames, 17):
+                block = np.ascontiguousarray(source[:, :, start:start + 17])
+                result[start:start + 17] = self._rgb_block(mx.array(block))
+            return result
+        return self._rgb_block(sample)
+
+    def _rgb_block(self, sample):
+        _, _, frames, height, width = sample.shape
+        pixels = self._packed_pixels(sample)
+        if not bool(mx.all(mx.isfinite(pixels)).item()):
+            raise ValueError("Video decoder produced nonfinite pixels.")
+        rgb = (mx.clip(pixels, 0.0, 1.0) * 255.0).astype(mx.uint8)
+        unpacked = rgb.reshape(3, 2, 2, frames, height, width).transpose(3, 4, 1, 5, 2, 0)
+        return np.asarray(mx.contiguous(unpacked).reshape(frames, height * 2, width * 2, 3))
+
+
+def load_x2(path, *, observer=None, compact=False):
     path = Path(path)
     source = mx.load(str(path))
     if source['decoder.proj_out.weight'].shape != (12288, 2048):
@@ -94,6 +138,11 @@ def load_x2(path, *, observer=None):
         for target, transform in plan:
             value = transform_native(tensor, transform, heads=32, head_dim=64, xp=mx).astype(mx.float32)
             if value.ndim == 5: value = mx.contiguous(value.transpose(0, 2, 3, 4, 1))
+            # linear_fp16 already casts these projections on every tile.
+            # Apply that same conversion once and keep the FP32 biases,
+            # residuals, convolution and all norm parameters unchanged.
+            if compact and value.ndim == 2 and target.endswith(".weight") and value.shape[-1] in (24, 2048, 8192):
+                value = value.astype(mx.float16)
             if target in weights: raise ValueError('Duplicate X2 parameter: '+target)
             mx.eval(value)
             weights[target] = value
@@ -104,6 +153,8 @@ def load_x2(path, *, observer=None):
     del source
     gc.collect(); mx.clear_cache()
     model = X2VideoVAE(weights, config, observer=observer)
+    if compact:
+        model.decoder_sync_every = 6
     model.mapping = mapped
     if len(model._decoder_blocks()) != 36 or any(len(block) != 16 for block in model._decoder_blocks()):
         raise ValueError('Incomplete X2 decoder block mapping')

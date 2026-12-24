@@ -36,7 +36,7 @@ def prepare_images(options):
     return images
 
 
-def condition_and_denoise(request, options, checkpoint, observer, phase):
+def condition_and_denoise(request, options, checkpoint, observer, phase, *, resident=None):
     """Encode shared reference pixels, sample four times, return generated rows only.
 
     This uses the Ours INT8/BF16 representation. It does not reproduce ComfyUI's
@@ -72,8 +72,12 @@ def condition_and_denoise(request, options, checkpoint, observer, phase):
             image_pixels_sha256=metadata["reference_images"][0]["pixels_sha256"])
 
     text, tags, reference, condition_metadata = phase("conditioning", lambda: encode_images(
-        native, prepared, request["prompt"], observer))
+        native, prepared, request["prompt"], observer, resident=resident))
     metadata.update(condition_metadata)
+    single = resident is not None and resident.get("single", False)
+    if single:
+        for name in ("processor", "vision", "conditioner", "image_vae"):
+            resident.pop(name, None)
     if pika:
         if reference.dtype != np.float32:
             raise ValueError("Pika reference latents require FP32 conditioning.")
@@ -96,17 +100,27 @@ def condition_and_denoise(request, options, checkpoint, observer, phase):
         target_video_rows=len(initial_video), target_audio_rows=len(initial_audio))
 
     def denoise():
-        dit = load_mlx_h3_checkpoint(checkpoint)
+        dit = resident.get("dit") if resident is not None else None
+        if dit is None:
+            dit = load_mlx_h3_checkpoint(checkpoint)
+            if resident is not None:
+                resident["dit"] = dit
         if not dit.vsa_capable or len(dit.blocks) != 50:
             raise ValueError("Expected the dedicated Ref2VA checkpoint with all 50 transplanted gates.")
         dit.configure_vsa(MiniMaxH3VSAConfig(enabled=attention == "vsa", sparsity=.75,
                                             prefix_mode="exempt", impl="simd", routing_mode="kablex"))
         before = sparse_calls()
         from .dispatch import Dispatch
-        with Dispatch(dit, attention=attention) as intervention:
-            video, audio = sample_image(dit, text, condition_rows, layout, initial_video,
-                                       initial_audio, observer=observer,
-                                       renoise_seed=request["seed"] + 1 if pika else None)
+        prepared_weights = resident.setdefault("affine", {}) if resident is not None else None
+        with Dispatch(dit, attention=attention, prepared=prepared_weights) as intervention:
+            try:
+                video, audio = sample_image(dit, text, condition_rows, layout, initial_video,
+                                           initial_audio, observer=observer,
+                                           turbo_ops=intervention.turbo_ops,
+                                           renoise_seed=request["seed"] + 1 if pika else None)
+            finally:
+                dit.on_block = None
+                dit._vsa_geometry = None
         summary = metadata["acceleration"] = intervention.summary()
         expected = dict(projection_calls=300*steps, int8_fine_calls=50*steps if attention == "vsa" else 0,
                         dense_self_attention_calls=50*steps if attention == "dense" else 0,
@@ -125,5 +139,10 @@ def condition_and_denoise(request, options, checkpoint, observer, phase):
         return video, audio, stats
 
     video, audio, stats = phase("denoise", denoise)
+    if single:
+        # All denoised rows have been materialized on the host. A one-shot
+        # call has no reason to hold the transformer while loading X2.
+        resident.pop("affine", None)
+        resident.pop("dit", None)
     gc.collect(); mx.clear_cache()
     return video, audio, metadata, stats

@@ -7,7 +7,7 @@ creative questions.
 ## Check the release
 
 At the start of a generation or setup task, check the
-[latest stable Release](https://api.github.com/repos/RhinoQ/h3-apple/releases/latest)
+[latest stable Release](https://api.github.com/repos/zhaoxiang718/h3-apple/releases/latest)
 and the installed version. Check once per task, not before every shot.
 Read `tag_name`, release notes and `assets`; exclude drafts and prereleases.
 For a published version, fetch its release by tag for matching notes and assets.
@@ -96,7 +96,7 @@ When supported by the selected release, use `--quality fast|medium|high` for a
 requested quality choice. Fast and medium support 5–15 seconds at whole 24 fps
 frames, not just 5/10/15. Releases supporting backend selection within a quality
 accept `--mode VSA|SOL` for fast/medium; carry an explicitly requested mode through
-setup and generation. Otherwise follow that release's default mode. In 0.9.0,
+setup and generation. Otherwise follow that release's default mode. In 0.9.0 and 0.10.0,
 Fast and Medium use four-step LightX2V v1.0. High uses six-step Pika H3 Flex
 and delivers five seconds of native 768p video. High requires 128 GiB.
 Consult the selected release's documentation for model costs and terms.
@@ -120,7 +120,7 @@ limitations. Show the MP4 inline where supported; separate setup and generation 
 
 Use restoration only when requested. `h3 upscale --input video.mp4` doubles the
 dimensions of a saved Fast, Medium or High output and preserves its audio.
-In 0.9.0, `h3 generate ... --quality high --upscale` generates a native Pika
+In 0.9.0 and 0.10.0, `h3 generate ... --quality high --upscale` generates a native Pika
 video and saves a second restored copy. High in 0.8.2 and 0.8.3 applies VOSR
 automatically. Check the selected version when reproducing a delivery.
 On versions supporting qualities, validate the same choice with `resolve`.

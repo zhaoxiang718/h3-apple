@@ -163,6 +163,14 @@ def prepare(block, calibration, index):
     return dict(sorted(result.items()))
 
 
+def _compact_ff_input(x, weight, bias):
+    """Split the FP16 projection before applying the two FP32 biases."""
+    halves = x.astype(mx.float16) @ weight.T
+    value, gate = mx.split(halves, 2, axis=-1)
+    value_bias, gate_bias = mx.split(bias, 2, axis=-1)
+    return value.astype(mx.float32) + value_bias, gate.astype(mx.float32) + gate_bias
+
+
 def make_compiled_block(vm, traces, integer=None):
     """One pure graph with explicit current-layer weights; no captured arrays."""
     import mlx.core as mx
@@ -175,30 +183,63 @@ def make_compiled_block(vm, traces, integer=None):
             x.dtype
         )
         seq_len, batch, hidden = normed.shape
-        q, k, v = [
-            linear_fp16(
-                normed, block[f"attn.to_{name}.weight"], block[f"attn.to_{name}.bias"]
-            ).reshape(seq_len, batch, num_heads, head_dim)
-            for name in ("q", "k", "v")
-        ]
-        q = vm._rms_norm_no_affine(q.astype(mx.float32), qk_norm_eps).astype(normed.dtype)
-        k = vm._rms_norm_no_affine(k.astype(mx.float32), qk_norm_eps).astype(normed.dtype)
-        if cos is not None:
-            q, k = vm._apply_rotary(q, k, cos, sin)
-        q, k, v = [vm._ct(a, 1, 2, 0, 3).astype(mx.float16) for a in (q, k, v)]
-        attended = mx.fast.scaled_dot_product_attention(q, k, v, scale=head_dim ** (-0.5)).astype(
-            mx.float32
-        )
-        attended = vm._ct(attended, 2, 0, 1, 3).reshape(seq_len, batch, hidden)
-        attended = linear_fp16(attended, block["attn.to_out.0.weight"], block["attn.to_out.0.bias"])
-        x = x + attended * scale1
+        output_weight = block["attn.to_out.0.weight"]
+        output_bias = block["attn.to_out.0.bias"]
+        compact = integer is None and output_weight.dtype == mx.float16
+        if (compact and normed.dtype == mx.float32 and (batch, hidden) == (1, 2048)
+                and (num_heads, head_dim) == (32, 64) and qk_norm_eps == 1e-5
+                and cos is not None and cos.shape == (seq_len, 1, 1, 48)):
+            from .turbo_x2 import attention_inputs
+            q, k, v = attention_inputs(block, normed, cos, sin)
+        else:
+            q, k, v = [
+                linear_fp16(
+                    normed, block[f"attn.to_{name}.weight"], block[f"attn.to_{name}.bias"]
+                ).reshape(seq_len, batch, num_heads, head_dim)
+                for name in ("q", "k", "v")
+            ]
+            q = vm._rms_norm_no_affine(q.astype(mx.float32), qk_norm_eps).astype(normed.dtype)
+            k = vm._rms_norm_no_affine(k.astype(mx.float32), qk_norm_eps).astype(normed.dtype)
+            if cos is not None:
+                q, k = vm._apply_rotary(q, k, cos, sin)
+            if compact:
+                q, k, v = [vm._ct(a.astype(mx.float16), 1, 2, 0, 3) for a in (q, k, v)]
+            else:
+                q, k, v = [vm._ct(a, 1, 2, 0, 3).astype(mx.float16) for a in (q, k, v)]
+        attended = mx.fast.scaled_dot_product_attention(q, k, v, scale=head_dim ** (-0.5))
+        # A full X2 window has seven 16 x 16 latent planes and five extra rows.
+        full_tile = compact and x.shape == (1797, 1, 2048) and x.dtype == mx.float32
+        if compact:
+            attended = vm._ct(attended, 2, 0, 1, 3).reshape(seq_len, batch, hidden)
+            if full_tile:
+                from .turbo_x2 import project_attention
+                x = project_attention(attended, output_weight, output_bias, residual=x, scale=scale1)
+            else:
+                x = x + ((attended @ output_weight.T).astype(mx.float32) + output_bias) * scale1
+        else:
+            attended = vm._ct(attended.astype(mx.float32), 2, 0, 1, 3).reshape(seq_len, batch, hidden)
+            attended = linear_fp16(attended, output_weight, output_bias)
+            x = x + attended * scale1
         normed = vm._rms_norm_affine(x.astype(mx.float32), block["norm2.weight"], norm_eps).astype(
             x.dtype
         )
-        if integer is None:
+        if full_tile and block["ff.net.0.proj.weight"].dtype == block["ff.net.2.weight"].dtype == mx.float16:
+            from .turbo_x2 import project_swiglu
+            active = project_swiglu(normed, block["ff.net.0.proj.weight"], block["ff.net.0.proj.bias"])
+            ff = (active @ block["ff.net.2.weight"].T).astype(mx.float32) + block["ff.net.2.bias"]
+            return x + ff * scale2
+        if compact and block["ff.net.0.proj.weight"].dtype == mx.float16:
+            # Avoid materializing the entire double-width FP32 result.
+            # Keep the projection's original FP16 rounding and the bias
+            # addition, SiLU and multiplication in FP32.
+            value, gate = _compact_ff_input(
+                normed, block["ff.net.0.proj.weight"], block["ff.net.0.proj.bias"]
+            )
+        elif integer is None:
             projected = linear_fp16(
                 normed, block["ff.net.0.proj.weight"], block["ff.net.0.proj.bias"]
             )
+            value, gate = mx.split(projected, 2, axis=-1)
         else:
             projected = integer(
                 normed,
@@ -207,7 +248,7 @@ def make_compiled_block(vm, traces, integer=None):
                 block["ff.net.0.proj.bias"],
                 block["inverse0"],
             )
-        value, gate = mx.split(projected, 2, axis=-1)
+            value, gate = mx.split(projected, 2, axis=-1)
         activated = value * vm._silu(gate)
         if integer is None:
             ff = linear_fp16(activated, block["ff.net.2.weight"], block["ff.net.2.bias"])

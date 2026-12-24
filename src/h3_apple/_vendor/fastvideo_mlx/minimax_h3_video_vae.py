@@ -287,7 +287,7 @@ def _rms_norm_affine(x_fp32, weight, eps: float):
     return x_fp32 / mx.sqrt(mx.mean(x_fp32 * x_fp32, axis=-1, keepdims=True) + eps) * weight
 
 
-def _resnet_block(weights: dict[str, Any], prefix: str, x, *, num_groups: int, eps: float):
+def _resnet_block(weights: dict[str, Any], prefix: str, x, *, num_groups: int, eps: float, temporal_padding: int = 2):
     residual = x
     h = _silu(
         _group_norm_per_frame(x,
@@ -299,7 +299,7 @@ def _resnet_block(weights: dict[str, Any], prefix: str, x, *, num_groups: int, e
                        weights[f"{prefix}.conv1.weight"],
                        weights[f"{prefix}.conv1.bias"],
                        spatial_padding=1,
-                       temporal_padding=2)
+                       temporal_padding=temporal_padding)
     h = _silu(
         _group_norm_per_frame(h,
                               weights[f"{prefix}.norm2.weight"],
@@ -310,7 +310,7 @@ def _resnet_block(weights: dict[str, Any], prefix: str, x, *, num_groups: int, e
                        weights[f"{prefix}.conv2.weight"],
                        weights[f"{prefix}.conv2.bias"],
                        spatial_padding=1,
-                       temporal_padding=2)
+                       temporal_padding=temporal_padding)
     shortcut_key = f"{prefix}.conv_shortcut.weight"
     if shortcut_key in weights:
         residual = _causal_conv3d(x, weights[shortcut_key], weights[f"{prefix}.conv_shortcut.bias"])
@@ -325,7 +325,9 @@ def _resnet_block(weights: dict[str, Any], prefix: str, x, *, num_groups: int, e
 class MLXMiniMaxH3VideoVAE:
     """Encoder + decoder for the released MiniMax-H3 video VAE."""
 
-    def __init__(self, weights: dict[str, Any], config: MiniMaxH3VideoVAEConfigView, *, has_encoder: bool = True):
+    def __init__(self, weights: dict[str, Any], config: MiniMaxH3VideoVAEConfigView, *,
+                 has_encoder: bool = True, keyframe_only: bool = False):
+        self.keyframe_only = keyframe_only
         self.weights = weights
         self.config = config
         self.has_encoder = has_encoder
@@ -363,13 +365,16 @@ class MLXMiniMaxH3VideoVAE:
 
     def _encode_clip(self, x):
         """(N, 3, T, H, W) pixels -> (N, 2C, T', H', W') moments."""
+        if self.keyframe_only and x.shape[2] != 1:
+            raise ValueError("Compact encoder weights support one frame per reference.")
+        temporal_padding = 0 if self.keyframe_only else 2
         w = self.weights
         cfg = self.config
         x = _causal_conv3d(x,
                            w["encoder.conv_in.weight"],
                            w["encoder.conv_in.bias"],
                            spatial_padding=1,
-                           temporal_padding=2)
+                           temporal_padding=temporal_padding)
         for index in range(len(cfg.block_out_channels)):
             td = cfg.temporal_downsample_factors[index]
             sd = cfg.spatial_downsample_factors[index]
@@ -378,7 +383,7 @@ class MLXMiniMaxH3VideoVAE:
                                   f"encoder.down_blocks.{index}.resnets.{layer}",
                                   x,
                                   num_groups=cfg.norm_num_groups,
-                                  eps=cfg.norm_eps)
+                                  eps=cfg.norm_eps, temporal_padding=temporal_padding)
             if td * sd > 1:
                 if sd == 2:
                     x = _reflect_pad_axis(x, 3, 0, 1)
@@ -388,7 +393,7 @@ class MLXMiniMaxH3VideoVAE:
                     w[f"encoder.down_blocks.{index}.downsamplers.0.conv.weight"],
                     w[f"encoder.down_blocks.{index}.downsamplers.0.conv.bias"],
                     stride=(td, sd, sd),
-                    temporal_padding=2,
+                    temporal_padding=temporal_padding,
                 )
         x = _silu(
             _group_norm_per_frame(x,
@@ -400,7 +405,7 @@ class MLXMiniMaxH3VideoVAE:
                            w["encoder.conv_out.weight"],
                            w["encoder.conv_out.bias"],
                            spatial_padding=1,
-                           temporal_padding=2)
+                           temporal_padding=temporal_padding)
         x = _causal_conv3d(x, w["quant_conv.weight"], w["quant_conv.bias"])
         return x
 
@@ -412,6 +417,8 @@ class MLXMiniMaxH3VideoVAE:
         """
         if not self.has_encoder:
             raise RuntimeError("This MLX H3 video VAE was loaded without encoder weights.")
+        if self.keyframe_only:
+            raise ValueError("Use encode_keyframe with compact encoder weights.")
         cfg = self.config
         num_frames = pixels.shape[2]
         if num_frames % cfg.clip_length != 0:
@@ -506,7 +513,10 @@ class MLXMiniMaxH3VideoVAE:
         position_ids = mx.concatenate([position_ids, suffix], axis=0)  # (S, 3)
         cos, sin = _rotary_cos_sin(position_ids, rotary_dim=self.rotary_dim, theta=cfg.decoder_rope_theta)
 
-        for block in self._decoder_blocks():
+        # Turbo groups a bounded number of independent layer submissions
+        # between synchronization points. Each tile still has batch size one.
+        sync_every = getattr(self, "decoder_sync_every", 1)
+        for layer, block in enumerate(self._decoder_blocks(), 1):
             hidden = self._decoder_block(
                 block,
                 hidden,
@@ -519,7 +529,8 @@ class MLXMiniMaxH3VideoVAE:
                 norm_eps=cfg.decoder_norm_eps,
                 qk_norm_eps=cfg.decoder_norm_eps,
             )
-            mx.eval(hidden)  # per-block sync (36 blocks build a huge lazy graph)
+            if layer % sync_every == 0:
+                mx.eval(hidden)
         hidden = _layer_norm(hidden, w["decoder.norm_out.weight"], w["decoder.norm_out.bias"], eps=cfg.decoder_norm_eps)
         output = self._decoder_linear(hidden, w["decoder.proj_out.weight"], w["decoder.proj_out.bias"])[:num_patches]
 

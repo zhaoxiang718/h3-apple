@@ -78,10 +78,21 @@ VSA MLX runtime
   The sparse attention kernels adapt MLX / mlx-flashattention-steel / MFA
   (MIT) and Draw Things (BSD-3-Clause). Full notices and terms are retained
   in src/h3_apple/runtime/metal/p085_*.txt.
+  Turbo's RMS normalization, 64-row tile reductions and decoder head
+  reductions follow the numerical order of MLX v0.32.0 (ml-explore/mlx).
+  The causal Qwen kernels in runtime/turbo_text.py adapt the two FP32
+  softmax reductions from mlx/backend/metal/kernels/softmax.h in that version
+  to fuse scaling and masking within query blocks.
+  The X2 feed-forward kernel in runtime/turbo_x2.py uses MLX v0.32.0's
+  sigmoid calculation from mlx/backend/metal/kernels/unary_ops.h.
+  Copyright © 2023 Apple Inc., MIT. See runtime/metal/p085_MLX_LICENSE.txt.
+  Turbo adapts the selected-query Metal kernel to skip empty SIMD groups,
+  preserving the original key order and online softmax.
   h3.c decoder kernels: Copyright (c) 2026 Salvatore Sanfilippo, MIT.
   Source 8974cc055ea9c02fcd14cc27dfda3e1027c05153; see metal/p087_NOTICE.txt.
-  The W8A8 kernel adapts the pinned vpipe unsigned MMA and affine compensation;
-  source and changes are in metal/p138_NOTICE.txt and metal/p139_NOTICE.txt.
+  The W8A8 kernel adapts the pinned vpipe unsigned MMA and affine compensation.
+  Turbo fuses the group64 operand packing into the H3 row normalization
+  and attention output operations. See metal/p138_NOTICE.txt and metal/p139_NOTICE.txt.
   INT8 QK smoothing follows the SageAttention2 paper; no SageAttention code
   is copied into this MLX implementation.
   Kablex/ComfyUI-Ref2VA-VSA (Apache-2.0) informs the gate-only transplant and

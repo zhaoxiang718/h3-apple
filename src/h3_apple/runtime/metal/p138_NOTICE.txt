@@ -28,3 +28,7 @@ this NOTICE.
 P138 Q smoothing reuses the unchanged P085 NAX header and its original license notices.
 The QK section of p085_nax_body.metal is replaced with MPP INT8 dot products, per-token scales and explicit Q-mean correction. Original 32-key route traversal, softmax and floating PV retained.
 Mean identity follows SageAttention2 (Zhang et al.), arXiv:2411.10958v3 Eq.4 and Sec.3.2; no SageAttention implementation code copied.
+
+H3 Apple Turbo adds vectorized BF16 scale loads and an eight-row threadgroup
+traversal to the Vpipe affine kernel. The original affine codes, group size,
+two-part correction and accumulation order are unchanged.

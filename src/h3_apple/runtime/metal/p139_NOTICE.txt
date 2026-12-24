@@ -2,8 +2,14 @@ P139 affine_native.py adapts the quant_f16_u8_row_g64 and affine_group_sums_w8g6
 arithmetic from the pinned vpipe source:
 https://github.com/tgo-app-dev/vpipe/blob/f34e2cc3a3adae759eea254419f436f5b7800057/gpu-kernels/metal/quant/affine_dequant.metal
 
+The group64 output packers in turbo_kernels.py use the same scale,
+integer-code and BF16 offset convention, fused with the local H3
+normalization, residual addition and sparse/dense attention merge.
+
 The shared gemm_u8q_impl excerpt in p138_affine.metal is specialized with
-UB_MMA=true, CMODE=1, SPLIT=false, STRIP=8 and BF16 tensor operands.
+UB_MMA=true, CMODE=1, SPLIT=false and BF16 tensor operands. The original
+path uses STRIP=8. Turbo stages sixteen scale groups and uses an aligned
+four-element BF16 store when the reported output coordinates permit it.
 The adopted final store writes BF16 directly. An FP32 store followed by BF16
 conversion remains available only for the independent numerical oracle.
 This has no BF16 dequantized-weight residual and no original-output accuracy claim.

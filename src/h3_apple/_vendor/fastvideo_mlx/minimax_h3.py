@@ -551,19 +551,29 @@ def _attention(
     vsa_stats: MiniMaxH3VSAStats | None = None,
     use_gate_compress: bool = False,
     vsa_routing: str = "fasth3",
+    turbo_ops=None,
+    packed_qkv=None,
 ):
     """H3 attention: bias-free qkv, per-head qk RMSNorm, partial RoPE."""
     import mlx.core as mx
 
     seq_len = x.shape[0]
-    q = linear(x, weights["attn.to_q.weight"]).reshape(seq_len, num_heads, head_dim)
-    k = linear(x, weights["attn.to_k.weight"]).reshape(seq_len, num_heads, head_dim)
-    v = linear(x, weights["attn.to_v.weight"]).reshape(seq_len, num_heads, head_dim)
-    q = _h3_rms_norm(q, weights["attn.norm_q.weight"], eps)
-    k = _h3_rms_norm(k, weights["attn.norm_k.weight"], eps)
-    if use_rope:
-        q = apply_h3_rotary(q, cos, sin)
-        k = apply_h3_rotary(k, cos, sin)
+    if packed_qkv is None:
+        q = linear(x, weights["attn.to_q.weight"]).reshape(seq_len, num_heads, head_dim)
+        k = linear(x, weights["attn.to_k.weight"]).reshape(seq_len, num_heads, head_dim)
+        v = linear(x, weights["attn.to_v.weight"]).reshape(seq_len, num_heads, head_dim)
+    else:
+        q, k, v = (t.reshape(seq_len, num_heads, head_dim)
+                   for t in turbo_ops.project_qkv(weights, packed_qkv))
+    if use_rope and turbo_ops is not None:
+        q = turbo_ops.normalize_rotary(q, weights["attn.norm_q.weight"], eps, cos, sin)
+        k = turbo_ops.normalize_rotary(k, weights["attn.norm_k.weight"], eps, cos, sin)
+    else:
+        q = _h3_rms_norm(q, weights["attn.norm_q.weight"], eps)
+        k = _h3_rms_norm(k, weights["attn.norm_k.weight"], eps)
+        if use_rope:
+            q = apply_h3_rotary(q, cos, sin)
+            k = apply_h3_rotary(k, cos, sin)
     gate = None
     if use_gate_compress and "attn.to_gate_compress.weight" in weights:
         gate = linear(x, weights["attn.to_gate_compress.weight"]).reshape(seq_len, num_heads, head_dim)
@@ -582,6 +592,7 @@ def _attention(
             impl=vsa_impl,  # type: ignore[arg-type]
             stats=vsa_stats,
             routing_mode=vsa_routing,
+            turbo_ops=turbo_ops,
         )
     else:
         if vsa_stats is not None and use_rope:
@@ -596,6 +607,8 @@ def _attention(
             v.transpose(1, 0, 2)[None],
             scale=head_dim**-0.5,
         )[0].transpose(1, 0, 2)
+    if turbo_ops is not None:
+        return turbo_ops.project_attention(weights, attended)
     attended = attended.reshape(seq_len, num_heads * head_dim)
     return linear(attended, weights["attn.to_out.0.weight"])
 
@@ -641,12 +654,18 @@ def _transformer_block(
     vsa_stats: MiniMaxH3VSAStats | None = None,
     use_gate_compress: bool = False,
     vsa_routing: str = "fasth3",
+    turbo_ops=None,
 ):
     shift_msa, scale_msa, gate_msa, shift_mlp, scale_mlp, gate_mlp = tables
 
     residual = hidden_states
-    normed = _h3_rms_norm(hidden_states, weights["norm1.weight"], norm_eps)
-    normed = _modulate(normed, (1.0 + scale_msa)[adaln_indices], shift_msa[adaln_indices])
+    packed_qkv = None
+    if turbo_ops is None:
+        normed = _h3_rms_norm(hidden_states, weights["norm1.weight"], norm_eps)
+        normed = _modulate(normed, (1.0 + scale_msa)[adaln_indices], shift_msa[adaln_indices])
+    else:
+        normed, packed_qkv = turbo_ops.normalize_and_pack(
+            hidden_states, weights["norm1.weight"], norm_eps, scale_msa, shift_msa, adaln_indices)
     attn_output = _attention(
         weights,
         normed.astype(weight_dtype(weights["attn.to_q.weight"])),
@@ -663,13 +682,21 @@ def _transformer_block(
         vsa_stats=vsa_stats,
         use_gate_compress=use_gate_compress,
         vsa_routing=vsa_routing,
+        turbo_ops=turbo_ops,
+        packed_qkv=packed_qkv,
     )
-    hidden_states = residual + gate_msa[adaln_indices] * attn_output
+    if turbo_ops is not None:
+        updated, packed_ff = turbo_ops.normalize_and_pack(
+            attn_output, weights["norm2.weight"], norm_eps, scale_mlp, shift_mlp, adaln_indices,
+            gate=gate_msa, residual=residual)
+        ff_output = turbo_ops.feed_forward(weights, packed_ff)
+        return turbo_ops.add_residual(ff_output, gate_mlp, updated, adaln_indices)
 
-    residual = hidden_states
-    normed = _h3_rms_norm(hidden_states, weights["norm2.weight"], norm_eps)
+    residual = residual + gate_msa[adaln_indices] * attn_output
+    normed = _h3_rms_norm(residual, weights["norm2.weight"], norm_eps)
     normed = _modulate(normed, (1.0 + scale_mlp)[adaln_indices], shift_mlp[adaln_indices])
-    ff_output = _feed_forward(weights, normed.astype(weight_dtype(weights["ff.net.0.proj.weight"])))
+    ff_input = normed.astype(weight_dtype(weights["ff.net.0.proj.weight"]))
+    ff_output = _feed_forward(weights, ff_input)
     return residual + gate_mlp[adaln_indices] * ff_output
 
 
@@ -999,6 +1026,8 @@ class MLXMiniMaxH3DiT:
         step_timesteps: np.ndarray,
         row_timestep_inverse: np.ndarray,
         step_index: int = 0,
+        turbo_ops=None,
+        refined_text=None,
     ):
         """Denoise-step forward served entirely from the AdaLN cache.
 
@@ -1030,7 +1059,7 @@ class MLXMiniMaxH3DiT:
             self.weights["audio_proj_in.weight"],
             self.weights["audio_proj_in.bias"],
         )
-        text_embeds = self.refine_text(text_rows)
+        text_embeds = self.refine_text(text_rows) if refined_text is None else refined_text
 
         packed = mx.zeros((sequence_length, self.hidden_size), dtype=text_embeds.dtype)
         packed[mx.array(layout.text_indices)] = text_embeds
@@ -1057,6 +1086,7 @@ class MLXMiniMaxH3DiT:
                 head_dim=self.head_dim,
                 norm_eps=self.norm_eps,
                 qk_norm_eps=self.qk_norm_eps,
+                turbo_ops=turbo_ops,
                 **vsa_kwargs,
             )
             mx.eval(packed)

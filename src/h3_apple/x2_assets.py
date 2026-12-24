@@ -5,6 +5,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 from .downloads import download, partial_path
 from .host import device_lock
@@ -53,6 +56,73 @@ def plan(model_dir=None, reuse_dirs=()):
     return dict(directory=str(root), recipe=manifest()["recipe"], files=files,
                 download_bytes=download_bytes,
                 additional_disk_bytes=additional_disk_bytes + (2 * 1024**3 if additional_disk_bytes else 0))
+
+
+def local_candidate(model_dir=None):
+    """Snapshot a complete regular-file set for verification in the worker.
+
+    This is not a readiness check. The checkpoint and both notices must
+    pass their full SHA-256 checks under the device lock before denoising.
+    Missing files and alternate layouts follow normal preparation.
+    """
+    root = directory(model_dir)
+    meta = manifest()
+    files = meta["files"]
+    models = [f for f in files if f["path"].endswith(".safetensors")]
+    if len(models) != 1 or len(files) != 3 or {f["path"] for f in files} != {
+        models[0]["path"], "LICENSE", "NOTICE"
+    }:
+        return None
+    state = []
+    for item in files:
+        if Path(item["path"]).name != item["path"]:
+            return None
+        try:
+            info = (root / item["path"]).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_size != item["bytes"]:
+            return None
+        state.append([info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+    checkpoint = models[0]
+    return dict(status="pending", checkpoint=str(root / checkpoint["path"]),
+                sha256=checkpoint["sha256"], bytes=checkpoint["bytes"], recipe=meta["recipe"],
+                revision=meta["revision"], download_bytes=0, state=state)
+
+
+def confirm_snapshot(item):
+    """Fail if any verified file has changed since initial selection."""
+    if item != local_candidate(Path(item["checkpoint"]).parent):
+        raise ValueError("X2 files changed during generation. Check the model and try again.")
+
+
+def ready_record(item):
+    """Build the ordinary public metadata after successful verification."""
+    return dict({key: value for key, value in item.items() if key != "state"}, status="ready")
+
+
+def _verify_local(item):
+    confirm_snapshot(item)
+    root = Path(item["checkpoint"]).parent
+    for file in manifest()["files"]:
+        if not verified(root / file["path"], file):
+            raise ValueError(f"X2 model checksum mismatch: {file['path']}. Check the local package.")
+    confirm_snapshot(item)
+    return ready_record(item)
+
+
+@contextmanager
+def verification(item, *, single):
+    """Overlap all X2 file checks with the first request's input encoding."""
+    if not item or item.get("status") != "pending":
+        yield None
+        return
+    if not single:
+        raise ValueError("Pending X2 verification requires a fresh Turbo worker.")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(_verify_local, item)
+        yield future
+        future.result()
 
 
 def prepare(model_dir=None, reuse_dirs=(), *, on_progress=None):

@@ -186,6 +186,8 @@ def generate(prompt=None, *, prompt_file=None, reference_images=None,
 
     Model downloads over 20 GB raise DownloadApprovalRequired unless explicitly
     allowed. Importing this module and resolving inputs never download anything.
+    Fast VSA renders use the accelerated runtime automatically with 128 GiB.
+    TurboSession can reuse model weights across consecutive Fast requests.
     """
     request = resolve(prompt, prompt_file=prompt_file, reference_images=reference_images,
                       quality=quality, resolution=resolution, duration=duration, seed=seed,
