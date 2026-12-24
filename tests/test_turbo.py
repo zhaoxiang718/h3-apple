@@ -142,7 +142,7 @@ def test_idle_expiry_and_reentrant_protection(tmp_path, fixture):
 def test_reject_invalid_and_existing_paths_before_preparation(tmp_path, fixture, monkeypatch):
     images, plans, children = fixture
     with TurboSession() as session:
-        for invalid in (dict(mode="SOL"), dict(quality="medium")):
+        for invalid in (dict(mode="SOL"), dict(quality="medium"), dict(quality="ultrafast")):
             with pytest.raises(ValueError, match="Turbo"):
                 session.generate("invalid", reference_images=images, output=tmp_path / "x.mp4", **invalid)
         target = tmp_path / "exists.mp4"
@@ -241,6 +241,28 @@ def test_one_shot_checks_worker_exit_before_publication(tmp_path, fixture):
     with pytest.raises(RuntimeError, match="worker exited 7"):
         generate("late exit", reference_images=images, output=output)
     assert not output.exists()
+
+
+def test_ultrafast_never_silently_falls_back(tmp_path, fixture, monkeypatch):
+    images, plans, children = fixture
+    monkeypatch.setattr(host, "snapshot", lambda: {"memory_bytes": 96 * 1024**3})
+    path = tmp_path / "draft.mp4"
+    with pytest.raises(RuntimeError, match="128 GiB"):
+        generate("Scene", reference_images=images, quality="ultrafast", output=path)
+    assert not plans and not children and not path.with_suffix(".run.json").exists()
+
+
+def test_prepare_ultrafast_reuses_fast_bundle_and_rejects_sol(monkeypatch, capsys):
+    from h3_apple import cli, vsa_preparation
+    calls = []
+    monkeypatch.setattr(vsa_preparation, "plan",
+                        lambda **kwargs: calls.append(kwargs) or dict(status="ready", download_bytes=0,
+                                                                    additional_disk_bytes=0))
+    assert cli.main(["prepare", "--quality", "ultrafast", "--plan"]) == 0
+    assert len(calls) == 1 and not calls[0].get("pika")
+    assert cli.main(["prepare", "--quality", "ultrafast", "--mode", "SOL", "--plan"]) == 1
+    assert len(calls) == 1
+    assert "requires the VSA runtime" in capsys.readouterr().err
 
 
 def test_turbo_failures_do_not_retry_or_publish(tmp_path, fixture):

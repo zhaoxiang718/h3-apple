@@ -9,11 +9,12 @@ h3 generate --image reference.jpg --prompt-file scene.txt --quality medium --dur
 | Quality | Generation | Duration | Delivery, landscape |
 | --- | --- | --- | --- |
 | `fast` (default) | 544p + X2 decoder; VSA by default, SOL optional | 5–15 seconds | 1920×1088 |
+| `ultrafast` (experimental) | Two transformer passes + X2, VSA only, 128 GiB | 5–15 seconds | 1920×1088 |
 | `medium` | Native 768p; VSA by default, SOL optional | 5–15 seconds | 1366×768 |
 | `high` | Pika H3 Flex, Dense attention, native 768p | 5 seconds | 1366×768 |
 
-Portrait swaps the dimensions. All three accept 1–9 reference images. Fast and
-medium accept **5–15 seconds at whole 24 fps frames**, including 7 and 8.5 seconds.
+Portrait swaps the dimensions. All four presets accept 1–9 reference images.
+Fast, UltraFast and Medium accept **5–15 seconds at whole 24 fps frames**, including 7 and 8.5 seconds.
 High is fixed at five seconds; other durations fail before model setup. Duration
 defaults to five seconds for every quality. High needs 128 GiB;
 medium above five seconds needs 96 GiB. Fast retains the 64 GiB minimum.
@@ -26,7 +27,24 @@ Macs with less memory use the standard Fast implementation. SOL, Medium,
 High and optional restoration keep their previous behavior.
 For repeated renders see [Fast sessions](api.md#fast-sessions).
 
-For Fast and Medium, choose VSA or SOL with `--mode`:
+## UltraFast drafts
+
+```sh
+h3 generate --quality ultrafast --image reference.jpg --prompt-file scene.txt --duration 8.5
+```
+
+Use UltraFast to try out a prompt on a 40-core M5 Max with 128 GiB. It uses
+the same prepared VSA and learned X2 model files as Fast. It runs the transformer
+on the first and last steps and estimates the two middle updates. It also
+reduces the work on image references, time positions and overlapping decoder tiles.
+
+Check motion, small details and sound cues. Even with the same seed, switching
+to Fast can change when an action starts, how often it happens and what you hear.
+Generate the shot in Fast before committing to an edit. [How it works](development.md#ultrafast-drafts)
+
+## Backends
+
+For Fast and Medium, choose VSA or SOL with `--mode`.
 
 ```sh
 h3 generate --image reference.jpg --prompt-file scene.txt --quality fast --mode SOL
@@ -51,15 +69,16 @@ with the released four-step model directory. Landscape changes from 1366×768 to
 with restoration. Portrait changes from 768×1366 to 1536×2732.
 [Restoration requirements and noncommercial terms](upscale.md).
 
-An explicit `--quality` fixes attention, resolution and decoder. High accepts optional restoration. Fast and medium allow either backend;
-high requires VSA models with Dense attention and rejects `--mode SOL`.
+An explicit `--quality` fixes attention, resolution and decoder. High accepts
+optional restoration. UltraFast and High require VSA model files and reject
+`--mode SOL`.
 Omit `--quality` to use the existing advanced combinations below. With no
 advanced choices, the result is the fast configuration.
 
 | Choice | CLI option |
 | --- | --- |
 | Portrait | `--aspect-ratio 9:16` |
-| Duration | `--duration 7` (fast/medium: 5–15 seconds, whole frames at 24 fps; high/Dense: 5 only) |
+| Duration | `--duration 7` for Fast, UltraFast or Medium. High and Dense require five seconds |
 | Generate and upscale | `--upscale`; selects native 768p + VOSR |
 | Native output only | `--resolution 768p --no-x2` or `--resolution 576p --no-x2` |
 | Generation backend | `--mode VSA` (default) or `--mode SOL`; either works with fast/medium |

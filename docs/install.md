@@ -21,7 +21,7 @@ python -m pip install https://github.com/zhaoxiang718/h3-apple/releases/download
 One environment supports generation and super-resolution. No compiler is needed.
 If you already use 0.9.0, install the new wheel in your existing environment.
 Fast reuses your prepared models and selects the accelerated runtime automatically
-on a 40-core M5 Max with 128 GiB.
+on a 40-core M5 Max with 128 GiB. The optional UltraFast draft setting reuses the same VSA and X2 models.
 
 ## 2. Generate
 
@@ -36,7 +36,7 @@ First use prepares the models. Review the download estimate and enter `y` to
 approve transfers over 20 GB. Later runs reuse the models.
 
 This writes a five-second video to `rabbit.mp4`. Omitting `--output` creates
-a fresh directory under `runs/`. Fast and Medium accept 5–15 seconds aligned
+a fresh directory under `runs/`. Fast, UltraFast and Medium accept 5–15 seconds aligned
 to 24 fps, such as `--duration 7` or `--duration 8.5`. High generates five seconds.
 In a new terminal, run `conda activate h3` first.
 

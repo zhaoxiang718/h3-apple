@@ -690,6 +690,9 @@ def _transformer_block(
             attn_output, weights["norm2.weight"], norm_eps, scale_mlp, shift_mlp, adaln_indices,
             gate=gate_msa, residual=residual)
         ff_output = turbo_ops.feed_forward(weights, packed_ff)
+        capture = getattr(turbo_ops, "capture", None)
+        if capture is not None:
+            capture(attn_output, ff_output, gate_msa, gate_mlp, adaln_indices)
         return turbo_ops.add_residual(ff_output, gate_mlp, updated, adaln_indices)
 
     residual = residual + gate_msa[adaln_indices] * attn_output
@@ -1070,12 +1073,23 @@ class MLXMiniMaxH3DiT:
         row_inverse = mx.array(row_timestep_inverse)
         adaln_indices = (positions[row_inverse] * MINIMAX_H3_MODALITY_NUM + token_tags).astype(mx.int32)
 
-        # Sync per block: without this, MLX enqueues the entire 50-block graph
-        # while the GPU lags behind, allocating every intermediate at once
-        # (observed as an OOM kill on 36 GiB Macs at 480x832).
+        # The optional two-pass sampler predicts only the block stack.
+        # Embedding, output heads and the audio/video solvers run every step.
+        forecast = getattr(turbo_ops, "forecast", None)
+        predicted = False
+        if forecast is not None:
+            from functools import partial
+            packed, predicted = forecast.begin(step_index, packed, adaln_indices)
+
+        # Synchronize per block to bound the number of live MLX intermediates.
         for block_index, (block, tables) in enumerate(zip(self.blocks, cache.block_tables, strict=True)):
+            if predicted:
+                break
             vsa_kwargs = self._vsa_block_kwargs(block_index, step_index)
-            packed = _transformer_block(
+            run_block = _transformer_block
+            if forecast is not None and step_index == 0:
+                run_block = partial(forecast.first_block, _transformer_block, block_index)
+            packed = run_block(
                 block,
                 packed,
                 tables,

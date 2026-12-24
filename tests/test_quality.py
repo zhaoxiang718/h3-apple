@@ -18,6 +18,8 @@ def reference(tmp_path):
 @pytest.mark.parametrize('quality,mode,expected,duration', [
     (quality, mode, expected, duration)
     for quality, mode, expected in [
+        ('ultrafast', None, ('VSA', 'vsa', '544p', True, False, 1920, 1088)),
+        ('ultrafast', 'VSA', ('VSA', 'vsa', '544p', True, False, 1920, 1088)),
         ('fast', None, ('VSA', 'vsa', '544p', True, False, 1920, 1088)),
         ('fast', 'VSA', ('VSA', 'vsa', '544p', True, False, 1920, 1088)),
         ('fast', 'SOL', ('SOL', None, '544p', True, False, 1920, 1088)),
@@ -49,13 +51,15 @@ def test_quality_cli_api_and_workflow_agree(reference, monkeypatch, quality, mod
     assert request.quality == quality and request.num_steps == (6 if quality == "high" else 4)
     assert request.recipe == {
         ('SOL', None): 'ref2va-premerged-i8-sol-sage-v2',
-        ('VSA', 'vsa'): 'ref2va-w8a8-vsa-int8qk-v1',
+        ('VSA', 'vsa'): 'ref2va-ultrafast-x2-v1' if quality == 'ultrafast' else 'ref2va-w8a8-vsa-int8qk-v1',
         ('VSA', 'dense'): 'pika-flex-ref2va-v1',
     }[(request.mode, request.attention)]
     assert calls == ['restored' if upscale else 'native']
 
 
 @pytest.mark.parametrize('quality,change', [
+    ('ultrafast', dict(mode='SOL')), ('ultrafast', dict(attention='dense')),
+    ('ultrafast', dict(upscale=True)), ('ultrafast', dict(x2=False)), ('ultrafast', dict(resolution='576p')),
     ('fast', dict(x2=False)), ('fast', dict(upscale=True)), ('fast', dict(attention='dense')),
     ('fast', dict(mode='SOL', attention='vsa')), ('medium', dict(mode='SOL', attention='vsa')),
     ('medium', dict(resolution='544p')), ('medium', dict(upscale=True)),

@@ -69,6 +69,9 @@ def sample_image(dit, text_rows, condition_rows, layout, initial_video, initial_
         refined = dit.refine_text(text)
         mx.eval(refined)
         forward_options.update(turbo_ops=turbo_ops, refined_text=refined)
+        if getattr(turbo_ops, "ultrafast", False):
+            from .ultrafast_sampling import Forecast
+            turbo_ops.forecast = Forecast(dit, layout, schedule)
     for index, (times, inverse) in enumerate(schedule):
         packed_video = mx.concatenate([fixed, x_v])
         velocity_v, velocity_a = dit.forward_with_cache(packed_video, x_a, text, layout=layout,

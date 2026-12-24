@@ -31,12 +31,14 @@ def parser():
         prompts.add_argument("--prompt-file")
         command.add_argument("--image", action="append", required=True, dest="reference_images",
                              help="Reference image; repeat in picture-number order (1–9)")
-        command.add_argument("--quality", choices=("fast", "medium", "high"),
-                             help="Fast uses LightX2V v1.0 at 544p + X2 (default). Medium uses the same weights at native 768p. High uses native 768p Pika six-step Dense (5 seconds, 128 GiB).")
+        command.add_argument("--quality", choices=("fast", "ultrafast", "medium", "high"),
+                             help="Fast uses 544p + X2 (default). UltraFast is an experimental two-pass "
+                                  "draft with X2 (128 GiB). Motion and sound can change. Medium uses native "
+                                  "768p. High uses native 768p Pika six-step Dense (5 seconds, 128 GiB).")
         command.add_argument("--mode", choices=("VSA", "SOL"),
-                             help="Generation backend for fast/medium (default: VSA); high uses native six-step Pika Dense")
+                             help="Fast and Medium support VSA (default) or SOL. UltraFast and High require VSA models.")
         command.add_argument("--duration", type=float, default=5,
-                             help="Fast/medium: 5–15 seconds at whole 24 fps frames (e.g. 7 or 8.5); high/Dense: 5 only (default: 5)")
+                             help="Fast, UltraFast and Medium accept 5–15 seconds at whole 24 fps frames (e.g. 7 or 8.5). High requires 5 seconds (default).")
         command.add_argument("--aspect-ratio", choices=("16:9", "9:16"), default="16:9")
         advanced = command.add_argument_group("Advanced settings")
         advanced.add_argument("--resolution", choices=("544p", "576p", "768p"),
@@ -63,8 +65,8 @@ def parser():
                                  help="Confirm first-run model downloads exceeding 20 GB")
     prepare = commands.add_parser("prepare", help="Download or reuse models and prepare H3 once")
     prepare.add_argument("--model-dir")
-    prepare.add_argument("--quality", choices=("fast", "medium", "high"),
-                         help="Prepare the shared Fast/Medium bundle or the separate Pika High bundle")
+    prepare.add_argument("--quality", choices=("fast", "ultrafast", "medium", "high"),
+                         help="Prepare the shared Fast/UltraFast/Medium bundle or the separate Pika High bundle")
     prepare.add_argument("--mode", choices=("VSA", "SOL"), default="VSA",
                          help="Model backend (default: VSA)")
     prepare.add_argument("--reuse-dir", action="append", default=[], dest="reuse_dirs",
@@ -145,6 +147,8 @@ def main(argv=None):
         else:
             mode = args.pop("mode")
             quality = args.pop("quality", None)
+            if quality == "ultrafast" and mode != "VSA":
+                raise ValueError("UltraFast requires the VSA runtime.")
             if quality == "high":
                 if mode != "VSA":
                     raise ValueError("High requires the VSA runtime with Dense attention.")

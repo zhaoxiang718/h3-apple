@@ -60,6 +60,11 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
                         prompt_cache_dir=None, observer=observer)
     pipeline.x2_checkpoint = assets["x2"]["checkpoint"] if request.get("x2", False) else None
     pipeline.resident = resident
+    ultrafast = request.get("quality") == "ultrafast"
+    if ultrafast:
+        if resident is None or not resident.get("single"):
+            raise ValueError("UltraFast requires a fresh worker.")
+        resident["ultrafast"] = True
 
     def phase(name, function):
         # Input encoding is independent of X2. Resolve checksum errors
@@ -88,7 +93,14 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
     observer.capture("latents", lambda: {"video": video, "audio": audio})
     if verification is not None:
         x2_assets.confirm_snapshot(decoder)
+    if ultrafast:
+        import hashlib
+        reference_metadata["ultrafast"].update(
+            video_latent_sha256=hashlib.sha256(video.tobytes()).hexdigest(),
+            audio_latent_sha256=hashlib.sha256(audio.tobytes()).hexdigest())
     frames = phase("video_decode", lambda: pipeline.decode_video(video, **geometry))
+    if ultrafast:
+        reference_metadata["ultrafast"]["decoder"] = resident.pop("decoder_stats")
     if verification is not None:
         x2_assets.confirm_snapshot(decoder)
     waveform = phase("audio_decode", lambda: pipeline.decode_audio(
@@ -117,6 +129,8 @@ def run(request, assets, output_path, emit, diagnostics_dir=None, *, ref2va=None
                 diagnostic_export_seconds=observer.export_seconds,
                 diagnostics_enabled=diagnostics_dir is not None,
                 audio_rms=audio_rms, video_std=video_std, ref2va=reference_metadata)
+    if ultrafast:
+        result.update(actual_nfe=2, solver_updates=observer.nfe)
     if verification is not None:
         result["x2_model"] = verification.result()
     return result

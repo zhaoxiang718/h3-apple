@@ -80,6 +80,7 @@ class _ShardIndex:
 
     def __init__(self, component_dir: Path):
         self.defer_cast = False
+        self.compact_projections = False
         self._mlx_shards = OrderedDict()
         component_dir = Path(component_dir)
         index_path = component_dir / "model.safetensors.index.json"
@@ -141,6 +142,8 @@ class _ShardIndex:
         value = active[shard].pop(key)
         if value.dtype != mx.bfloat16 or value.shape != tuple(shape):
             raise ValueError(f"Language weight {key} differs from the header.")
+        if self.compact_projections and value.ndim == 2:
+            return value
         return value.astype(mx.float32)
 
     def release_shards(self) -> None:
@@ -277,6 +280,7 @@ class StreamedMiniMaxH3TextConditioner:
         self.index = _ShardIndex(self.component_dir)
         self.tokenizer = self._load_tokenizer(tokenizer_dir)
         self.turbo_attention = None
+        self.projection = _linear
 
     def _load_tokenizer(self, tokenizer_dir: str | Path | None):
         from transformers import AutoTokenizer
@@ -400,9 +404,9 @@ class StreamedMiniMaxH3TextConditioner:
         # Self-attention block.
         residual = hidden
         normed = _rms_norm(hidden, w("input_layernorm.weight"), cfg.rms_norm_eps)
-        query = _linear(normed, w("self_attn.q_proj.weight"))
-        key = _linear(normed, w("self_attn.k_proj.weight"))
-        value = _linear(normed, w("self_attn.v_proj.weight"))
+        query = self.projection(normed, w("self_attn.q_proj.weight"))
+        key = self.projection(normed, w("self_attn.k_proj.weight"))
+        value = self.projection(normed, w("self_attn.v_proj.weight"))
 
         heads = cfg.num_attention_heads
         kv_heads = cfg.num_key_value_heads
@@ -436,15 +440,15 @@ class StreamedMiniMaxH3TextConditioner:
             scores = mx.where(mask[None], mx.array(-np.inf, dtype=scores.dtype), scores)
             attended = mx.softmax(scores, axis=-1) @ value.transpose(1, 0, 2)
             attended = attended.transpose(1, 0, 2)
-        attn_out = _linear(attended.reshape(seq_len, -1), w("self_attn.o_proj.weight"))
+        attn_out = self.projection(attended.reshape(seq_len, -1), w("self_attn.o_proj.weight"))
         hidden = residual + attn_out
 
         # MLP block (SwiGLU).
         residual = hidden
         normed = _rms_norm(hidden, w("post_attention_layernorm.weight"), cfg.rms_norm_eps)
-        gate = _linear(normed, w("mlp.gate_proj.weight"))
-        up = _linear(normed, w("mlp.up_proj.weight"))
-        down = _linear(gate * mx.sigmoid(gate) * up, w("mlp.down_proj.weight"))
+        gate = self.projection(normed, w("mlp.gate_proj.weight"))
+        up = self.projection(normed, w("mlp.up_proj.weight"))
+        down = self.projection(gate * mx.sigmoid(gate) * up, w("mlp.down_proj.weight"))
         return residual + down
 
     def close(self) -> None:

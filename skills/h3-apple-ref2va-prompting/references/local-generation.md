@@ -99,6 +99,9 @@ accept `--mode VSA|SOL` for fast/medium; carry an explicitly requested mode thro
 setup and generation. Otherwise follow that release's default mode. In 0.9.0 and 0.10.0,
 Fast and Medium use four-step LightX2V v1.0. High uses six-step Pika H3 Flex
 and delivers five seconds of native 768p video. High requires 128 GiB.
+In 0.10.0, `--quality ultrafast` runs an experimental two-pass draft with
+VSA and learned X2 on 128 GiB. Use it only when requested. Mention that the
+motion and soundtrack can differ from Fast, even with the same seed.
 Consult the selected release's documentation for model costs and terms.
 Use `resolve` when a separate input audit is useful. Carry its returned seed into
 generation if no seed was specified, so the preflight and render agree.

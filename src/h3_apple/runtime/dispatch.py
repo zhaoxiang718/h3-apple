@@ -7,7 +7,10 @@ _active = False
 
 
 class Dispatch:
-    def __init__(self, dit, *, attention="vsa", prepared=None):
+    def __init__(self, dit, *, attention="vsa", prepared=None, ultrafast=False):
+        if ultrafast and (attention != "vsa" or prepared is None):
+            raise ValueError("UltraFast requires accelerated VSA dispatch.")
+        self.ultrafast = ultrafast
         if attention not in ("vsa", "dense"):
             raise ValueError("Unknown attention implementation.")
         from .._vendor.fastvideo_mlx import minimax_h3 as model
@@ -39,7 +42,10 @@ class Dispatch:
         try:
             from .affine_native import NativeAffineW8A8
             from .qk_smooth import SmoothQKSparse
-            if self._resident:
+            if self.ultrafast:
+                from .ultrafast_linear import SignedProjection
+                self.projection = SignedProjection()
+            elif self._resident:
                 self.projection = NativeAffineW8A8(output_float32=False, turbo=True)
             else:
                 self.projection = NativeAffineW8A8(output_float32=False)
@@ -87,6 +93,9 @@ class Dispatch:
 
     @property
     def turbo_ops(self):
+        if self.ultrafast:
+            from .ultrafast_linear import UltraFastOps
+            return UltraFastOps(self)
         if self._resident:
             from .turbo_kernels import TurboOps
             return TurboOps(self)
@@ -107,7 +116,9 @@ class Dispatch:
                     preparation_seconds=self.preparation_seconds,
                     activation_pack_calls=self.projection.pack_calls,
                     qkv_pack_reuses=self.reuses, native_output_dtype="bfloat16",
-                    precision_contract="Original affine weights, approximate INT8 arithmetic; no BF16 dequantization residual")
+                    precision_contract=("UltraFast signed rowwise INT8 from the prepared affine weights"
+                                        if self.ultrafast else
+                                        "Original affine weights, approximate INT8 arithmetic; no BF16 dequantization residual"))
 
     def __exit__(self, *_):
         global _active

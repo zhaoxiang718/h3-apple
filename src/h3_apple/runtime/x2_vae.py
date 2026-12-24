@@ -41,8 +41,12 @@ def decode_latents(latents, checkpoint, *, height, width, num_frames, observer=N
         vae.observer = observer
     z = vae.denormalize_latents(mx.array(latents))
     try:
-        decoded = vae.decode(z, tiled=tiled, tile_sample_min_height=min(height, 256),
-                             tile_sample_min_width=min(width, 256))
+        if resident is not None and resident.get("ultrafast"):
+            from .ultrafast_x2 import decode_shared
+            decoded, resident["decoder_stats"] = decode_shared(vae, z)
+        else:
+            decoded = vae.decode(z, tiled=tiled, tile_sample_min_height=min(height, 256),
+                                 tile_sample_min_width=min(width, 256))
     finally:
         vae.observer = None
     if resident is not None and (observer is None or observer.directory is None):

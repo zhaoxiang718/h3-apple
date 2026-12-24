@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import threading
 
-from .api import resolve
+from .api import ULTRAFAST_RECIPE, resolve
 from . import process
 
 
@@ -12,20 +12,25 @@ _MIN_MEMORY = 128 * 1024**3
 
 
 def _supported(request):
+    recipe = (ULTRAFAST_RECIPE if request.get("quality") == "ultrafast"
+              else "ref2va-w8a8-vsa-int8qk-v1")
     return (request["mode"] == "VSA" and request["attention"] == "vsa"
             and request["resolution"] == "544p" and 5 <= request["duration"] <= 15
             and request["num_steps"] == 4 and request["x2"] and not request["upscale"]
-            and request["recipe"] == "ref2va-w8a8-vsa-int8qk-v1")
+            and request["recipe"] == recipe)
 
 
 def _automatic(request):
     """Choose before model setup. Normal machine and asset checks still apply."""
     from .host import snapshot
-    return _supported(request.to_dict()) and snapshot().get("memory_bytes", 0) >= _MIN_MEMORY
+    eligible = _supported(request.to_dict()) and snapshot().get("memory_bytes", 0) >= _MIN_MEMORY
+    if request.quality == "ultrafast" and not eligible:
+        raise RuntimeError("UltraFast requires 128 GiB of unified memory. Use Fast on smaller Macs.")
+    return eligible
 
 
-def _validate(request):
-    if not _supported(request):
+def _validate(request, *, single=False):
+    if not _supported(request) or (not single and request.get("quality") == "ultrafast"):
         raise ValueError("TurboSession supports Fast VSA requests with X2 from 5 to 15 seconds.")
 
 

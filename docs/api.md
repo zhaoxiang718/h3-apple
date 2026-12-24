@@ -29,13 +29,13 @@ EXIF orientation is applied; prompt text and image order are preserved.
 
 | Argument | Default | Accepted values |
 | --- | --- | --- |
-| `quality` | Fast configuration | `"fast"`, `"medium"`, `"high"`; omit (`None`) to customize advanced settings |
-| `mode` | `"VSA"` | `"VSA"` or `"SOL"` for fast/medium and custom configurations; omit for high, which selects Dense automatically |
+| `quality` | Fast configuration | `"fast"`, `"ultrafast"`, `"medium"`, `"high"`. Omit (`None`) to customize advanced settings |
+| `mode` | `"VSA"` | `"VSA"` or `"SOL"` for Fast, Medium and custom configurations. UltraFast and High require VSA models |
 | `attention` | Automatic | `"vsa"` or `"dense"` with `mode="VSA"`; Dense requires native 768p, 5 seconds and 128 GiB |
-| `duration` | `5` | Fast/medium: 5–15 seconds, whole frames at 24 fps; high/Dense: 5 only |
+| `duration` | `5` | 5–15 seconds at whole 24 fps frames for Fast, UltraFast and Medium. High and Dense require 5 seconds |
 | `resolution` | Automatic | Selected by quality; otherwise `"544p"`, or `"768p"` with `upscale=True`; explicit `"576p"` also supported |
 | `aspect_ratio` | `"16:9"` | `"16:9"`, `"9:16"` |
-| `x2` | Automatic | On for fast, off for medium/high; without quality, on normally or off with `upscale=True`. Explicit `True` requires 544p/576p |
+| `x2` | Automatic | On for Fast and UltraFast, off for Medium and High. Without quality, on normally or off with `upscale=True`. Explicit `True` requires 544p/576p |
 | `seed` | Random, recorded | Unsigned 32-bit integer |
 
 `resolution` sets sampling size; [X2](x2.md) doubles output dimensions.
@@ -93,6 +93,20 @@ Audio is always generated. Describe speech, music, ambience or silence in the
 prompt. Exact speech, timing, identity and continuity remain model limitations.
 
 Native output requires `x2=False` and `resolution="576p"` or `"768p"`.
+
+## UltraFast drafts
+
+```python
+draft = generate(prompt="Wind rustles the leaves in Picture 1. Birds chirp.",
+                 reference_images=["tree.jpg"], quality="ultrafast", duration=8.5)
+```
+
+UltraFast is experimental. It requires 128 GiB and uses a fresh worker for
+each request. It can change fine details, motion and audio timing. The run
+record reports `solver_updates=4` and `actual_nfe=2`. The first value counts
+solver updates. The second counts passes through the transformer.
+`ref2va.ultrafast` records the selected reference rows, forecast steps,
+latent checksums and shared X2 decoder workload.
 
 ## Fast sessions
 

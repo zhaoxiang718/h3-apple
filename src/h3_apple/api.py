@@ -59,7 +59,11 @@ class GenerationResult:
     native_video_path: Path | None = None
 
 
+ULTRAFAST_RECIPE = "ref2va-ultrafast-x2-v1"
+
+
 _QUALITIES = {
+    "ultrafast": dict(mode="VSA", resolution="544p", x2=True, attention="vsa", upscale=False),
     "fast": dict(mode="VSA", resolution="544p", x2=True, attention="vsa", upscale=False),
     "medium": dict(mode="VSA", resolution="768p", x2=False, attention="vsa", upscale=False),
     "high": dict(mode="VSA", resolution="768p", x2=False, attention="dense", upscale=False),
@@ -73,7 +77,7 @@ def _configuration(quality, *, mode, resolution, x2, attention, upscale):
             raise ValueError(f"{name} must be a boolean.")
     if quality is not None:
         if not isinstance(quality, str) or quality not in _QUALITIES:
-            raise ValueError("quality must be 'fast', 'medium' or 'high'.")
+            raise ValueError("quality must be 'fast', 'ultrafast', 'medium' or 'high'.")
         chosen = dict(_QUALITIES[quality])
         if quality in ("fast", "medium") and mode is not None:
             chosen["mode"] = mode
@@ -170,7 +174,8 @@ def resolve(prompt=None, *, prompt_file=None, reference_images=None,
                              ((count - 5 + 16) // 17) * 17 + 5, mode=mode, x2=x2,
                              attention=attention, quality=quality, upscale=upscale,
                              num_steps=6 if quality == "high" else 4,
-                             recipe=(PIKA_RECIPE if quality == "high" else
+                             recipe=(ULTRAFAST_RECIPE if quality == "ultrafast" else
+                                     PIKA_RECIPE if quality == "high" else
                                      "ref2va-premerged-i8-sol-sage-v2" if mode == "SOL" else
                                      "ref2va-w8a8-dense-bf16-v1" if attention == "dense" else
                                      "ref2va-w8a8-vsa-int8qk-v1"))
@@ -188,6 +193,8 @@ def generate(prompt=None, *, prompt_file=None, reference_images=None,
     allowed. Importing this module and resolving inputs never download anything.
     Fast VSA renders use the accelerated runtime automatically with 128 GiB.
     TurboSession can reuse model weights across consecutive Fast requests.
+    Experimental quality="ultrafast" uses two transformer passes for drafts.
+    The resulting motion, detail and audio timing can differ from Fast.
     """
     request = resolve(prompt, prompt_file=prompt_file, reference_images=reference_images,
                       quality=quality, resolution=resolution, duration=duration, seed=seed,

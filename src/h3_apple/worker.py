@@ -35,7 +35,7 @@ def _generate(spec, resident):
         check_machine(initial, spec["request"])
         if resident is not None:
             from .turbo import _MIN_MEMORY, _validate
-            _validate(spec["request"])
+            _validate(spec["request"], single=resident["single"])
             if initial["memory_bytes"] < _MIN_MEMORY:
                 raise RuntimeError("Turbo requires at least 128 GiB unified memory.")
             if initial["thermal"]["state"] in ("serious", "critical"):

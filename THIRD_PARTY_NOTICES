@@ -107,6 +107,20 @@ VSA MLX runtime
   Its origin/hash are recorded in docs/sources.json; MiniMax-derived material
   remains subject to the model terms.
 
+UltraFast draft mode (0.10.0)
+  LiteCa: Memory-Efficient Feature Caching for Diffusion Acceleration
+  Copyright 2026 Mian-Heng Shan. Apache-2.0. See LICENSE.
+  https://github.com/samynhn/LiteCa/tree/b123ec141e023b89f1a28c8f408c64fd35113e9e
+  Our MLX adaptation uses the shared gate basis for four-step Ref2VA,
+  two fixed-coefficient forecasts and a first pass with temporal interpolation.
+  No Diffusers integration patch is included.
+
+  TileShare: Training-Free Acceleration of Overlapping Tiled ViT Decoding
+  Xiangzhong Ye et al., https://arxiv.org/abs/2610.32233
+  Our implementation shares X2 projections across overlapping spatial and
+  temporal windows and keeps per-window attention and rotary positions.
+  It reuses the product's FP16 Metal projections and the existing X2 model.
+
 H3 X2 decoder (0.7.0)
   Model and reference design: speach1sdef178/MiniMax-H3-X2-Detail-VAE,
   https://huggingface.co/speach1sdef178/MiniMax-H3-X2-Detail-VAE

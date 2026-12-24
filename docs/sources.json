@@ -11,7 +11,8 @@
       "upstream_sha256": "f361caf7310df83aba9fe7c927b2114f37f28b7b80bddb0983bb751695f02c62",
       "changes": [
         "Local package imports, NAX sparse attention, bounded SwiGLU, optional native conversion loader and optional Turbo kernels for rotary position encoding, modulation and residual updates",
-        "Turbo computes the independent text refiner once per request"
+        "Turbo computes the independent text refiner once per request",
+        "UltraFast captures first-pass gates and inserts two forecasts before the unchanged output heads"
       ]
     },
     {
@@ -45,7 +46,8 @@
       "upstream_sha256": "652f2b5352cf1d1aa63de25e8c40c7e910c970774917e0baa3dc6b1630e524dc",
       "changes": [
         "Local package imports, shared embedding reads, bounded asynchronous layer execution and deferred garbage collection for Turbo",
-        "Lazy BF16 language tensor reads with per-request shard release and FP32 expansion"
+        "Lazy BF16 language tensor reads with per-request shard release and FP32 expansion",
+        "Per-encoder projection selection for UltraFast mixed precision"
       ]
     },
     {

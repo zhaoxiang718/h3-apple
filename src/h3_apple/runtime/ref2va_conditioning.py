@@ -200,13 +200,18 @@ def encode_image_latents(vae, image, *, return_intermediates=False):
     return np.asarray(latents)
 
 
-def encode_images(native, prepared, prompt, observer, *, resident=None):
+def encode_images(native, prepared, prompt, observer, *, resident=None, ultrafast=False):
     import hashlib
     import mlx.core as mx
     from .._vendor.fastvideo_mlx.minimax_h3 import patchify_video_latents
     from .._vendor.fastvideo_mlx.minimax_h3_conditioner import StreamedMiniMaxH3TextConditioner
     metadata = {}
-    inputs = qwen_image_inputs(native / "processor", prepared, resident=resident)
+    vision_images = prepared
+    if ultrafast:
+        from ..image_inputs import prepare_reference_image
+        vision_images = [prepare_reference_image(image, 86_016) for image in prepared]
+        metadata["vision_sizes"] = [list(image.size) for image in vision_images]
+    inputs = qwen_image_inputs(native / "processor", vision_images, resident=resident)
 
     def vision():
         return qwen_vision_features(native / "text_encoder",
@@ -238,7 +243,13 @@ def encode_images(native, prepared, prompt, observer, *, resident=None):
         if resident is not None:
             from .turbo_text import causal_attention
             conditioner.index.defer_cast = True
-            conditioner.turbo_attention = causal_attention
+            if ultrafast:
+                from .ultrafast_linear import text_attention, text_linear
+                conditioner.index.compact_projections = True
+                conditioner.projection = text_linear
+                conditioner.turbo_attention = text_attention
+            else:
+                conditioner.turbo_attention = causal_attention
             resident["conditioner"] = conditioner
     try:
         presentation = image_presentation(conditioner.tokenizer, prompt,

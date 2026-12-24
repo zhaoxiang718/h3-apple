@@ -92,7 +92,7 @@ _MPP_HEADER = r"""
 
 _SWIGLU = r"""
 using namespace mpp::tensor_ops;
-constexpr int rows = 1797, width = 2048, hidden = 8192;
+constexpr int rows = ROWS, width = 2048, hidden = 8192;
 constexpr auto desc = matmul2d_descriptor(
     64, 128, static_cast<int>(dynamic_extent), false, true, false,
     matmul2d_descriptor::mode::multiply);
@@ -137,10 +137,20 @@ def project_swiglu(x, weight, bias):
     if (x.shape != (1797, 1, 2048) or weight.shape != (16384, 2048) or bias.shape != (16384,)
             or x.dtype != mx.float32 or weight.dtype != mx.float16 or bias.dtype != mx.float32):
         raise ValueError("Unexpected Turbo X2 feed-forward shape or precision.")
+    return project_swiglu_rows(x.reshape(1797, 2048).astype(mx.float16), weight, bias).reshape(1797, 1, 8192)
+
+
+def project_swiglu_rows(x, weight, bias):
+    """Project one X2 tile or UltraFast's shared rows without a double-width buffer."""
+    rows = x.shape[0]
+    if (not 0 < rows < 2**18 or x.shape != (rows, 2048) or weight.shape != (16384, 2048)
+            or bias.shape != (16384,) or x.dtype != mx.float16 or weight.dtype != mx.float16
+            or bias.dtype != mx.float32):
+        raise ValueError("Unexpected X2 projection row count or precision.")
     return _swiglu_kernel()(
-        inputs=[x.astype(mx.float16), weight, bias],
-        grid=(64 * 128, 29, 1), threadgroup=(128, 1, 1),
-        output_shapes=[(1797, 1, 8192)], output_dtypes=[mx.float16])[0]
+        inputs=[x, weight, bias], template=[("ROWS", rows)],
+        grid=(64 * 128, (rows + 63) // 64, 1), threadgroup=(128, 1, 1),
+        output_shapes=[(rows, 8192)], output_dtypes=[mx.float16])[0]
 
 
 # Both 2048-wide attention projections have the same matrix geometry.

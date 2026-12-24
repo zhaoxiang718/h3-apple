@@ -41,8 +41,9 @@ Open `rally.mp4` to play the five-second clip. Add `--duration 8.5` for a longer
 or `--aspect-ratio 9:16` for portrait. Fast accepts 5–15 seconds in whole frames at 24 fps.
 In a new terminal, run `conda activate h3` first.
 
-**Fast runs automatically** on a 40-core M5 Max with 128 GiB. It uses all four
-LightX2V v1.0 steps and the X2 decoder. Existing Fast commands work unchanged.
+**Fast** is the default. On a 40-core M5 Max with 128 GiB it automatically accelerates
+the full four-step render. For an experimental draft on the same Mac, add
+`--quality ultrafast`. The motion and soundtrack can change when you switch back to Fast.
 [Timings and quality choices](docs/advanced.md#performance) · [Python API](docs/api.md)
 
 ## Optional super-resolution

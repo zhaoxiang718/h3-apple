@@ -5,6 +5,7 @@
 | Generation | Entry | Implementation |
 | --- | --- | --- |
 | VSA, default | `runtime/engine.py` | Vendored MLX; W8A8 projections, shared QKV activation packing, INT8 QK |
+| UltraFast draft | `runtime/engine.py` | Two VSA passes, two forecasts, shared FP16 X2 projections |
 | Dense (High) | `runtime/engine.py` | W8A8 projections; BF16 full SDPA; sparse routing and gates bypassed |
 | SOL | `engine.py` | Native vpipe; INT8 GEMM, SOL and Sage attention |
 
@@ -110,6 +111,37 @@ noise hashes, VSA counters, decoded RGB and PCM, timestamps and MP4 hash.
 Measure the full public call separately from diagnostics. Report fresh and
 reused workers separately and include the chip, memory and actual output.
 
+## UltraFast drafts
+
+UltraFast reuses LightX2V v1.0, the VSA bundle and the learned X2 decoder.
+It keeps four joint solver updates but executes 100 transformer blocks per
+request. Fast executes 200. Both preserve the requested frame count and export
+24 fps video and 32 kHz stereo audio.
+
+- The vision encoder uses an 86,016-pixel budget per image. The text encoder
+  uses FP16 projections with FP32 accumulation and FP16 attention. For several
+  images, the transformer retains a grid of reference patches from each image,
+  with a minimum target of 25% per image. Every text and audio row stays.
+- The worker converts the prepared affine transformer weights to signed INT8
+  with one scale per row. This conversion is local to the request. Sparse attention
+  uses a 90% target. Fast keeps its original affine arithmetic and 75% target.
+- The first pass uses a subset of time positions in layers 5–46. Each layer
+  keeps the group starts, both endpoints and a rotating set of intermediate
+  positions. It interpolates residuals between neighbors of the same frame type.
+- Following [LiteCa](https://github.com/samynhn/LiteCa/tree/b123ec141e023b89f1a28c8f408c64fd35113e9e), three directions describe the change in
+  attention and feed-forward gates across the four updates. Our image-conditioned
+  implementation uses the first pass to forecast updates two and three, with
+  fixed coefficients. The last pass visits every time position. No features
+  are reused between requests.
+- Inspired by [TileShare](https://arxiv.org/abs/2610.32233), our MLX decoder shares
+  FP16 projection work across overlapping space and time windows. Each window
+  keeps its own rotary coordinates and attention. A five-second clip processes
+  76,005 distinct rows across 105 windows in each of the 36 layers. The
+  decoder combines the weighted results and drops temporal padding.
+
+The saved video and audio can differ from Fast. Identify the preset when
+comparing results. [Usage and limitations](advanced.md#ultrafast-drafts)
+
 ## X2 decoder
 
 `runtime/x2_vae.py` serves both modes. SOL supplies normalized latents and original
@@ -125,8 +157,8 @@ H3_TEST_LARGE_ARRAYS=1 .local/envs/h3/bin/python -m pytest tests/test_vae_chunks
 
 ## Implementation and credits
 
-**0.10.0** accelerates the default Fast path and adds optional model reuse
-for batches. [Release notes](releases/0.10.0.md).
+**0.10.0** accelerates the default Fast path, adds optional model reuse
+for batches and introduces experimental UltraFast drafts. [Release notes](releases/0.10.0.md).
 
 **0.9.0** selects LightX2V v1.0 for Fast and Medium, native Pika High
 and optional restoration. [Preset and migration details](releases/0.9.0.md).

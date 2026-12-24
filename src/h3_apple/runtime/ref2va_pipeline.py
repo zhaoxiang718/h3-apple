@@ -42,6 +42,11 @@ def condition_and_denoise(request, options, checkpoint, observer, phase, *, resi
     This uses the Ours INT8/BF16 representation. It does not reproduce ComfyUI's
     ConvRot quantization, NVFP4 text encoder, or CUDA random-number streams.
     """
+    from ..api import ULTRAFAST_RECIPE
+    ultrafast = request.get("recipe") == ULTRAFAST_RECIPE
+    if ultrafast and (not resident or not resident.get("single") or not request["x2"]
+                      or request.get("quality") != "ultrafast" or options.get("attention") != "vsa"):
+        raise ValueError("UltraFast requires a fresh VSA worker with X2.")
     pika = request.get("recipe") == pika_recipe.RECIPE
     steps = 6 if pika else 4
     if request["num_steps"] != steps:
@@ -72,7 +77,7 @@ def condition_and_denoise(request, options, checkpoint, observer, phase, *, resi
             image_pixels_sha256=metadata["reference_images"][0]["pixels_sha256"])
 
     text, tags, reference, condition_metadata = phase("conditioning", lambda: encode_images(
-        native, prepared, request["prompt"], observer, resident=resident))
+        native, prepared, request["prompt"], observer, resident=resident, ultrafast=ultrafast))
     metadata.update(condition_metadata)
     single = resident is not None and resident.get("single", False)
     if single:
@@ -99,6 +104,13 @@ def condition_and_denoise(request, options, checkpoint, observer, phase, *, resi
         initial_audio_sha256=hashlib.sha256(initial_audio.tobytes()).hexdigest(),
         target_video_rows=len(initial_video), target_audio_rows=len(initial_audio))
 
+    if ultrafast:
+        from .ultrafast_sampling import compact_references
+        layout, condition_rows, selection = compact_references(layout, condition_rows)
+        metadata["precision"] = "signed_row_int8_bf16"
+        metadata["ultrafast"] = dict(selection, sequence_length=layout.sequence_length,
+                                      conditioning_sha256=hashlib.sha256(condition_rows.tobytes()).hexdigest())
+
     def denoise():
         dit = resident.get("dit") if resident is not None else None
         if dit is None:
@@ -107,33 +119,37 @@ def condition_and_denoise(request, options, checkpoint, observer, phase, *, resi
                 resident["dit"] = dit
         if not dit.vsa_capable or len(dit.blocks) != 50:
             raise ValueError("Expected the dedicated Ref2VA checkpoint with all 50 transplanted gates.")
-        dit.configure_vsa(MiniMaxH3VSAConfig(enabled=attention == "vsa", sparsity=.75,
+        dit.configure_vsa(MiniMaxH3VSAConfig(enabled=attention == "vsa", sparsity=.90 if ultrafast else .75,
                                             prefix_mode="exempt", impl="simd", routing_mode="kablex"))
         before = sparse_calls()
         from .dispatch import Dispatch
         prepared_weights = resident.setdefault("affine", {}) if resident is not None else None
-        with Dispatch(dit, attention=attention, prepared=prepared_weights) as intervention:
+        with Dispatch(dit, attention=attention, prepared=prepared_weights, ultrafast=ultrafast) as intervention:
+            ops = intervention.turbo_ops
             try:
                 video, audio = sample_image(dit, text, condition_rows, layout, initial_video,
                                            initial_audio, observer=observer,
-                                           turbo_ops=intervention.turbo_ops,
+                                           turbo_ops=ops,
                                            renoise_seed=request["seed"] + 1 if pika else None)
             finally:
                 dit.on_block = None
                 dit._vsa_geometry = None
+        if ultrafast:
+            metadata["ultrafast"].update(ops.forecast.report())
+        blocks = 100 if ultrafast else 50 * steps
         summary = metadata["acceleration"] = intervention.summary()
-        expected = dict(projection_calls=300*steps, int8_fine_calls=50*steps if attention == "vsa" else 0,
-                        dense_self_attention_calls=50*steps if attention == "dense" else 0,
-                        activation_pack_calls=200*steps, qkv_pack_reuses=100*steps)
+        expected = dict(projection_calls=6*blocks, int8_fine_calls=blocks if attention == "vsa" else 0,
+                        dense_self_attention_calls=blocks if attention == "dense" else 0,
+                        activation_pack_calls=4*blocks, qkv_pack_reuses=2*blocks)
         if any(summary[key] != count for key, count in expected.items()):
             raise ValueError("Incomplete Ref2VA projection / attention dispatch.")
         stats = asdict(dit.last_vsa_stats) if dit.last_vsa_stats is not None else None
         calls = sparse_calls() - before
-        if (observer.nfe, observer.blocks) != (steps, 50*steps):
+        if (observer.nfe, observer.blocks) != (steps, blocks):
             raise ValueError("Incomplete Ref2VA forwards for the selected recipe.")
         if attention == "vsa":
-            if calls != 200 or stats is None or stats["fallback_reasons"] or stats["sparse_calls"] != 200:
-                raise ValueError("Expected 200 native VSA block calls without fallback.")
+            if calls != blocks or stats is None or stats["fallback_reasons"] or stats["sparse_calls"] != blocks:
+                raise ValueError(f"Expected {blocks} native VSA block calls without fallback.")
         elif calls != 0 or stats is not None:
             raise ValueError("Dense attention must execute zero sparse blocks and no VSA branch.")
         return video, audio, stats
