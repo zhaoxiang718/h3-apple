@@ -1108,8 +1108,8 @@
     "sha256": "12147e681548dd7536c790497259623fea6fcd924a0ab34296d8759ad89e58a1"
   },
   "index.html": {
-    "bytes": 6839,
-    "sha256": "277e77d3ac96a8b205024b024855dd08705382056e8745f87ad096a44c0a9141"
+    "bytes": 6956,
+    "sha256": "b6a3a4241d6e3dd72474f7ba9bf2cd6ef2f2689a4611124921d022387daf8b6e"
   },
   "package.py": {
     "bytes": 6056,
@@ -2194,6 +2194,54 @@
   "style.css": {
     "bytes": 12294,
     "sha256": "525db5cd42b66332b04a67ebe43bf89226692b9d3f6a44c164400386864d6354"
+  },
+  "the-last-slice/comparison.jpg": {
+    "bytes": 269310,
+    "sha256": "f6df04dcfab83c246aeef4eaa7afe7ef15fc244c1a06d29fa5018b57a3507742"
+  },
+  "the-last-slice/comparison.json": {
+    "bytes": 3349,
+    "sha256": "958e76167e7eead3f7fb52d8f19253a177bd6df8742673a1f10e894730475fec"
+  },
+  "the-last-slice/dialogue.vtt": {
+    "bytes": 324,
+    "sha256": "6dfbae0c5f96788293c80807a189430d2c049f69a282d97939426fd528a53509"
+  },
+  "the-last-slice/expressions.png": {
+    "bytes": 2109989,
+    "sha256": "f9327f4c43b3f92638beff787ce1cfd52bb55b2eedf2bf77a4357196e34fda05"
+  },
+  "the-last-slice/fast.mp4": {
+    "bytes": 20681896,
+    "sha256": "15a58751ec88972832625ba54fb4aefce93bab06bb9483d2af999d7079e42be7"
+  },
+  "the-last-slice/index.html": {
+    "bytes": 7343,
+    "sha256": "3567674e4236ef3702e53e065cb7ae20a7ad23e8a3d7a749349e34f8b2109c09"
+  },
+  "the-last-slice/original.jpg": {
+    "bytes": 125522,
+    "sha256": "28194359bbd1d6db8e55aad66aa3d52d29a4d573c59128a7d6afd9278839ae7b"
+  },
+  "the-last-slice/player.js": {
+    "bytes": 4469,
+    "sha256": "6ce65c7e994683f305cfda2a2ce95a396d0780283dd96473d0f7340d626ce6a7"
+  },
+  "the-last-slice/poster.jpg": {
+    "bytes": 319180,
+    "sha256": "dd1dcd3c327e83d7d28073381c49f7967448ea471031d4cbce435bc56cb44204"
+  },
+  "the-last-slice/prompt.txt": {
+    "bytes": 2816,
+    "sha256": "0dd5a6a53b15bdc276a0cdc94bfc5011867f55eb1590c43a547f9ba232ef9614"
+  },
+  "the-last-slice/style.css": {
+    "bytes": 6782,
+    "sha256": "182d43284d6ba634852aae2649c45706fb0671e153cfa9696b187440d8fe0f93"
+  },
+  "the-last-slice/the-last-slice.mp4": {
+    "bytes": 17749563,
+    "sha256": "b27cd9c559368167bd0d7593e99c24aeaa9bbf32e3ee9547fef39e06e7629f53"
   },
   "verify.py": {
     "bytes": 1410,

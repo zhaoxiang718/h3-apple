@@ -1,0 +1,88 @@
+{
+  "project": "h3-apple",
+  "film": "The Last Slice",
+  "hardware": "Apple M5 Max, 40-core GPU, 128 GiB unified memory",
+  "macos": "26.6.1",
+  "input": {
+    "seed": 712010,
+    "refs": [
+      "f9327f4c43b3f92638beff787ce1cfd52bb55b2eedf2bf77a4357196e34fda05"
+    ],
+    "prompt": "0dd5a6a53b15bdc276a0cdc94bfc5011867f55eb1590c43a547f9ba232ef9614",
+    "duration": 15,
+    "fps": 24,
+    "quality": "fast",
+    "aspect": "9:16",
+    "mode": "VSA"
+  },
+  "model_identity": "9673daca66d3ec86f2100512b46f9dd23c0e145762da0aeb1555835e91626a65",
+  "decoder": "h3-x2-detail-v1-fp16-linear-fp32-residual",
+  "decoder_sha256": "2296840f4acedcaa976688e7d7b97f7bf570b136e400385d3f46224011897aac",
+  "conditioning": {
+    "text_sha256": "1f68ddafc6a53d429fedf5c3c51a7271c3dc9e6778b1035d1469e17e864d73cb",
+    "reference_sha256": "f86fc606b575424103731a4190dd9d96e027c4c5ba71a7abb1f7d287fea7f8b4",
+    "condition_sha256": "a28000c4e14af1b9ab6d054d079d6f71912d4f30b88661d9ef06a0a017775098",
+    "initial_video_sha256": "a46dc7a64b74ac3fe68604975c3a9330ecd1970c45adb6d54aca48867e6baf30",
+    "initial_audio_sha256": "f88b6a55c0f79a84bb3e5bfc9fe29e603911e121a47bdc73a189ec47ba7913b5"
+  },
+  "method": "One complete h3_apple.generate() call per release with a fresh worker and prepared models. Includes input processing, generation, decoding, export, validation and worker teardown. Excludes setup and subsequent editing. OS file caches may persist.",
+  "memory": "Maximum of the worker's MLX peak allocations across stages, in GiB of unified memory. Excludes non-MLX allocations and the rest of the system.",
+  "order": [
+    "0.10.0",
+    "0.9.0"
+  ],
+  "dimensions": [
+    1088,
+    1920
+  ],
+  "frames": 360,
+  "audio": "32 kHz stereo",
+  "steps": 4,
+  "baseline": {
+    "version": "0.9.0",
+    "runtime_sha256": "153784ef8932645455d9052d62c189a8d9910dfc911317f8dbde9057f6692031",
+    "wall_seconds": 737.9195,
+    "peak_mlx_gib": 50.05535,
+    "phase_peak_gib": {
+      "conditioning": 3.11039,
+      "denoise": 37.12381,
+      "video_decode": 50.05535,
+      "audio_decode": 2.65801,
+      "mux": 0.0
+    },
+    "hashes": {
+      "mp4": "15a58751ec88972832625ba54fb4aefce93bab06bb9483d2af999d7079e42be7",
+      "rgb": "d7e7ec07469875ab5d7e044ae18ef938711fc79c0bf31f8a9af47cdcf548bc05",
+      "pcm": "2e308a10397b0162e98938f51b7f7f6dde545446e74e1e53fd249076b32eb7d7",
+      "timing": "c347bddecc395a5b409d3b7c17f1d6467e6e78dc08c7592bb25b18fb47db382f"
+    }
+  },
+  "current": {
+    "version": "0.10.0",
+    "runtime_sha256": "daa9b2bba60e6c18345d2c444991b2cfe332b2c59dba9e09cc1691e4b43a8299",
+    "wall_seconds": 565.091,
+    "peak_mlx_gib": 36.31267,
+    "phase_peak_gib": {
+      "conditioning": 3.81766,
+      "denoise": 36.31267,
+      "video_decode": 22.2676,
+      "audio_decode": 7.29607,
+      "mux": 0.0
+    },
+    "hashes": {
+      "mp4": "15a58751ec88972832625ba54fb4aefce93bab06bb9483d2af999d7079e42be7",
+      "rgb": "d7e7ec07469875ab5d7e044ae18ef938711fc79c0bf31f8a9af47cdcf548bc05",
+      "pcm": "2e308a10397b0162e98938f51b7f7f6dde545446e74e1e53fd249076b32eb7d7",
+      "timing": "c347bddecc395a5b409d3b7c17f1d6467e6e78dc08c7592bb25b18fb47db382f"
+    }
+  },
+  "elapsed_reduction_pct": 23.421,
+  "time_saved_s": 172.8285,
+  "peak_change_gib": -13.74268,
+  "matches": {
+    "mp4": true,
+    "rgb": true,
+    "pcm": true,
+    "timing": true
+  }
+}

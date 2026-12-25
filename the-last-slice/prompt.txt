@@ -1,0 +1,23 @@
+subject_definitions:
+<Subject 1> is the woman with a tousled orange bob and teal eyes in <Picture 1>. She is 25, with expressive black eyebrows, a single ivory hair clip and a dark teal jacket edged in cream.
+
+summary:
+[reference generation] A solo anime voice performance by <Subject 1>. One face fills the screen from the opening frame. Six comic reactions in fifteen seconds take her from delighted surprise to utter devastation.
+
+retention_analysis:
+<Subject 1> (appears throughout): fully_preserved - retain her face, hair, clothing, lively eye shapes, blush hatching and bold cel animation style. The camera stays close on her face.
+
+detailed_description:
+A full-screen color anime scene. Single undivided 9:16 composition. One woman alone against a plain light mint background. The lens stays fixed during each shot. Lively hand-drawn facial animation, precisely synchronized mouth shapes, quick eyebrow changes, moving hair and sharp comic pauses. Only her face and the edge of her collar are in view. No text or subtitles.
+[Shot 1] One extreme close-up from the very first frame. Her eyes span the full width and her chin nearly touches the bottom of the frame. <Subject 1> (S1), a young adult woman with a bright expressive American voice, glances sideways and blushes. She tips her head, lifts one eyebrow and breaks into an awkward toothy smile as she asks softly: <d>[English] You saved me the last slice?</d>
+[Shot 2] At 00:02.500, cut to a low angle under her chin. <Subject 1> blinks down. The smile vanishes. One brow shoots up. She (S1) asks, puzzled: <d>[English] Wait. Why is the box empty?</d>
+[Shot 3] At 00:05.000, cut to an extreme close-up from eyebrow to chin. <Subject 1> leans toward the viewer, staring directly into the lens. One eye narrows as her other eye widens. She (S1) says in slow disbelief: <d>[English] You ate it?</d>
+[Shot 4] At 00:07.000, smash cut to a frontal close-up. Her brows slam down, her pupils shrink to dots and her hair bounces. <Subject 1> (S1) bares her teeth then opens her mouth wide and yells: <d>[English] It had my name on it!</d>
+[Shot 5] At 00:09.500, cut to her face turned to the side. Her head sinks with a sigh. Drooping eyelids, flat mouth. <Subject 1> (S1) says very quietly, deadpan: <d>[English] No, no. I'm fine.</d> Her lower lip quivers.
+[Shot 6] At 00:12.000, cut close from below. Her eyes flood with tears. <Subject 1> (S1) throws her head back as two fat streams roll down her cheeks and wails: <d>[English] It was my birthday!</d> Her voice cracks. She squeezes her mouth shut into a trembling pout, still crying.
+
+overall_soundscape:
+Clean close-miked dialogue in a quiet room with tiny breaths, a sharp intake before the outburst and a wet sniff at the end. One continuous female voice. Only natural sound.
+
+non_diegetic_music:
+None.

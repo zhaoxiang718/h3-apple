@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c2828">
+  <title>The Last Slice · h3-apple 0.10.0</title>
+  <meta name="description" content="Watch a 15-second anime short made on an M5 Max. Compare two versions of Fast with identical inputs, then try the reference and prompt on your Mac.">
+  <meta property="og:title" content="The Last Slice · h3-apple 0.10.0">
+  <meta property="og:description" content="The Last Slice. Two versions of Fast on an M5 Max. Identical MP4s in 23.4% less time with h3-apple 0.10.0.">
+  <meta property="og:type" content="video.other">
+  <meta property="og:image" content="https://zhaoxiang718.github.io/h3-apple/the-last-slice/poster.jpg">
+  <meta property="og:image:alt" content="Three expressions from an orange-haired character in The Last Slice.">
+  <meta property="og:url" content="https://zhaoxiang718.github.io/h3-apple/the-last-slice/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css">
+  <script src="player.js" defer></script>
+</head>
+<body>
+<header>
+ <div class="frame">
+  <a class="wordmark" href="https://github.com/zhaoxiang718/h3-apple">
+    <svg width="34" height="28" viewBox="0 0 60 50" aria-hidden="true"><path d="M1 22L48 9L58 22Z M1 26H58V35H1Z M1 39H58V47H1Z" fill="#91f4ce"/><circle cx="36" cy="8" r="7" fill="#ff652b"/></svg>
+    h3-apple</a>
+  <nav aria-label="Film"><a href="../?release=0.9.0#wind-it-up">Previous film</a><a href="#make">Get the prompt</a><a href="https://github.com/zhaoxiang718/h3-apple/releases/tag/v0.10.0">0.10.0 ↗</a></nav>
+ </div>
+</header>
+<main class="frame">
+ <div class="lead">
+  <div class="copy">
+   <div class="head">
+    <div class="kicker">Release film &nbsp; / &nbsp; Fast 0.10.0</div>
+    <h1>The Last Slice</h1>
+    <p class="story">She thought you saved her the last slice of cake. Then she opened the box.</p>
+   </div>
+   <div class="data">
+    <p class="result"><mark>23.4% less render time.</mark> Both versions produced the same 15-second MP4, byte for byte.</p>
+    <table aria-label="Time and memory for this 15-second scene">
+     <thead><tr><th scope="col">Fast</th><th scope="col">Render time</th><th scope="col">Peak MLX</th></tr></thead>
+     <tbody>
+      <tr><th scope="row">0.9.0</th><td>12m 18s</td><td>50.06 GiB</td></tr>
+      <tr><th scope="row">0.10.0</th><td>9m 25s</td><td>36.31 GiB</td></tr>
+     </tbody>
+    </table>
+    <p class="small">One timed run per version on a 40-core M5 Max with 128 GiB. Peak MLX memory fell by 27.5%. This measures the most unified memory MLX used for GPU work at any stage.</p>
+    <div class="links"><a href="the-last-slice.mp4" class="cta" download>Download comparison ↓</a><a href="fast.mp4" download>Original MP4 ↓</a></div>
+   </div>
+  </div>
+  <div class="film">
+    <div class="stage">
+    <video id="screen" aria-label="The Last Slice, side-by-side Fast comparison" poster="comparison.jpg" controls playsinline preload="metadata" src="the-last-slice.mp4">
+     <track kind="captions" src="dialogue.vtt" srclang="en" label="English">
+     <a href="the-last-slice.mp4">Play the comparison</a>
+    </video>
+    <button type="button" hidden class="playfilm" aria-label="Play The Last Slice" aria-controls="screen"></button>
+    <div class="bar" hidden role="group" aria-label="Playback">
+      <button type="button" class="toggle" aria-label="Play" aria-controls="screen">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v18l16-9z"/></svg>
+      </button>
+      <time>0:00</time>
+      <input type="range" min="0" max="18.75" step="0.05" value="0" aria-label="Seek" aria-controls="screen">
+      <time>0:19</time>
+      <button type="button" class="cc" aria-label="English captions" aria-pressed="false" aria-controls="screen" hidden>CC</button>
+      <button type="button" class="audio" aria-label="Mute" aria-controls="screen">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h4l6-5v18l-6-5H2zM15 7q5 5 0 10l-1-2q3-3 0-6zM18 3q10 9 0 18l-1.4-1.6q8-7.4 0-14.8z"/></svg>
+      </button>
+      <button type="button" class="expand" aria-label="Full screen" aria-controls="screen">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 2h8v2H4v6H2zm12 0h8v8h-2V4h-6zM2 14h2v6h6v2H2zm18 0h2v8h-8v-2h6z"/></svg>
+      </button>
+    </div>
+    </div>
+    <div class="switch" hidden role="group" aria-label="Video version">
+     <button type="button" data-source="the-last-slice.mp4" data-poster="comparison.jpg" data-label="The Last Slice, side-by-side Fast comparison" aria-pressed="true" aria-controls="screen">Side by side</button>
+     <button type="button" data-source="fast.mp4" data-poster="original.jpg" data-label="The Last Slice, original 0.10.0 render" data-clean="yes" aria-pressed="false" aria-controls="screen">Original 0.10.0</button>
+    </div>
+    <span class="sr" role="status" id="now"></span>
+  </div>
+ </div>
+ <section class="notes" id="make" aria-label="Production details">
+  <div><h2>Make the scene</h2>
+   <p>I adapted <a href="https://x.com/aimikoda/status/2125905361563517406">Kōda’s six-reaction prompt</a> and the idea behind <a href="https://x.com/aimikoda/status/2125532492698468726/photo/2">the reference sheet</a>. I made a new character sheet with ImageGen and wrote an English scene for it. H3 generated the animation and voice together.</p>
+   <div class="links"><a href="expressions.png">Character sheet</a><a href="prompt.txt">Full prompt</a><a href="dialogue.vtt" download>Captions ↓</a></div>
+   <details><summary>Recreate the 0.10.0 render</summary>
+   <p><a href="https://github.com/zhaoxiang718/h3-apple/blob/v0.10.0/docs/install.md">Install h3-apple</a> and save the character sheet and prompt in the same directory. Run this command there with your h3 environment active.</p>
+   <pre><code>h3 generate --quality fast --mode VSA \
+  --image expressions.png --prompt-file prompt.txt \
+  --duration 15 --aspect-ratio 9:16 \
+  --seed 712010 --output slice.mp4</code></pre>
+   <p>Generated with one image, four LightX2V v1.0 steps, VSA and learned X2. The output is 1088 × 1920 at 24 fps with 32 kHz stereo audio.</p>
+   </details>
+  </div>
+  <div><h2>How I compared Fast</h2>
+   <p>I timed one full <code>generate()</code> call per version, starting with 0.10.0. Both used fresh workers, the same prepared weights, prompt, image and seed. The timer includes export and validation. It excludes model setup and the comparison edit. File caches could persist between runs. An earlier draft used a different prompt and is excluded.</p>
+   <p>The edit plays both renders at half width and height, with captions and a results card. It uses the 0.10.0 audio at 2 dB lower volume. The original MP4 has no overlays. I compared the two original files, decoded frames, stereo samples and timestamps. All matched.</p>
+   <div class="links"><a href="comparison.json">Measurements and hashes</a><a href="https://github.com/zhaoxiang718/h3-apple/blob/v0.10.0/docs/validation.md">Eight-scene results</a></div>
+  </div>
+ </section>
+ <footer><a href="https://github.com/zhaoxiang718/h3-apple">Source on GitHub ↗</a><a href="../">All benchmarks</a><a href="../?release=0.9.0#wind-it-up">Watch Wind It Up</a></footer>
+</main>
+</body></html>
