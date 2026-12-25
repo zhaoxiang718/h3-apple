@@ -5,14 +5,16 @@ MiniMax-H3 generates 5–15 seconds at 24 fps, in landscape or portrait.
 
 [Install](#install) · [Generate your first clip](#generate-a-video) · [What's new in 0.10.0](docs/releases/0.10.0.md)
 
-**Wind It Up** · The 13-second h3-apple 0.9.0 release film
+**The Last Slice** · The 0.10.0 release film
 
-[![Watch Wind It Up, a red coupe racing through a snowy mountain pass](https://raw.githubusercontent.com/zhaoxiang718/h3-apple/15ceb7749aef752aa016e9b40723fb617facfbd1/films/9995c443f190963fb3fba672b7324f03745653cb3069ff83a4c1820fd74a16cd.jpg)](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0#wind-it-up)
+[![Play The Last Slice, a 15-second anime comedy about the last piece of birthday cake](https://raw.githubusercontent.com/zhaoxiang718/h3-apple/1beb0abe372da6504b7cb7493671ccca3ee86e58/the-last-slice/poster.jpg)](https://zhaoxiang718.github.io/h3-apple/the-last-slice/)
 
-A die-cast rally car rolls across a paper map. Cut to the same red coupe on a snowy mountain pass.
-Three original ImageGen stills guided three five-second **Pika High** shots on a 40-core M5 Max
-with 128 GiB. The edit keeps the native **1366×768** frames and generated stereo sound, with a title added at the end.
-[Watch with sound](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0#wind-it-up) · [MP4](https://raw.githubusercontent.com/zhaoxiang718/h3-apple/15ceb7749aef752aa016e9b40723fb617facfbd1/films/09e72f6de2c04a019c207f81ab0b984be72ba085fc18d257cfe082961739c8a9.mp4) · [Get the prompts, references, timings and commands](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0#wind-it-up~native~generation)
+One character sheet, six reactions and a missing slice of cake. Fast generated the animation and voice together.
+On a 40-core M5 Max with 128 GiB, this 15-second scene took **9m 25s** in 0.10.0 and **12m 18s** in 0.9.0.
+The MP4s matched byte for byte. Peak MLX memory fell from **50.06 GiB to 36.31 GiB**.
+Each time covers one full Python call with prepared VSA and X2 models, including export.
+
+[Watch side by side](https://zhaoxiang718.github.io/h3-apple/the-last-slice/) · [Original MP4](https://zhaoxiang718.github.io/h3-apple/the-last-slice/fast.mp4) · [Prompt, reference and memory use](https://zhaoxiang718.github.io/h3-apple/the-last-slice/#make) · [Previous film](https://zhaoxiang718.github.io/h3-apple/?release=0.9.0#wind-it-up)
 
 ## Install
 
