@@ -88,6 +88,10 @@
   --seed 712010 --output slice.mp4</code></pre>
    <p>Generated with one image, four LightX2V v1.0 steps, VSA and learned X2. The output is 1088 × 1920 at 24 fps with 32 kHz stereo audio.</p>
    </details>
+   <h2 class="method">What changed in Fast</h2>
+   <p>Fast still runs all four denoising steps. It refines the text once per clip and combines several operations in a single Metal kernel to avoid writing large temporary arrays. Denoising took 463 seconds here, down from 589.</p>
+   <p>The X2 decoder keeps its projection weights in FP16. For this 15-second clip, Fast also converts the video to RGB in batches of 17 frames. Peak MLX memory during video decoding fell from 50.06 to 22.27 GiB. Denoising now sets the overall peak at 36.31 GiB.</p>
+   <p><a href="https://github.com/zhaoxiang718/h3-apple/blob/v0.10.0/docs/development.md#fast-acceleration">How the Metal kernels work</a></p>
   </div>
   <div><h2>How I compared Fast</h2>
    <p>I timed one full <code>generate()</code> call per version, starting with 0.10.0. Both used fresh workers, the same prepared weights, prompt, image and seed. The timer includes export and validation. It excludes model setup and the comparison edit. File caches could persist between runs. An earlier draft used a different prompt and is excluded.</p>

@@ -55,6 +55,13 @@
       "rgb": "d7e7ec07469875ab5d7e044ae18ef938711fc79c0bf31f8a9af47cdcf548bc05",
       "pcm": "2e308a10397b0162e98938f51b7f7f6dde545446e74e1e53fd249076b32eb7d7",
       "timing": "c347bddecc395a5b409d3b7c17f1d6467e6e78dc08c7592bb25b18fb47db382f"
+    },
+    "phase_seconds": {
+      "conditioning": 17.84405,
+      "denoise": 588.85929,
+      "video_decode": 115.82531,
+      "audio_decode": 1.25353,
+      "mux": 3.859
     }
   },
   "current": {
@@ -74,6 +81,13 @@
       "rgb": "d7e7ec07469875ab5d7e044ae18ef938711fc79c0bf31f8a9af47cdcf548bc05",
       "pcm": "2e308a10397b0162e98938f51b7f7f6dde545446e74e1e53fd249076b32eb7d7",
       "timing": "c347bddecc395a5b409d3b7c17f1d6467e6e78dc08c7592bb25b18fb47db382f"
+    },
+    "phase_seconds": {
+      "conditioning": 9.40907,
+      "denoise": 463.44122,
+      "video_decode": 84.40059,
+      "audio_decode": 1.1524,
+      "mux": 2.50658
     }
   },
   "elapsed_reduction_pct": 23.421,
@@ -84,5 +98,6 @@
     "rgb": true,
     "pcm": true,
     "timing": true
-  }
+  },
+  "peak_reduction_pct": 27.455
 }

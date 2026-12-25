@@ -97,3 +97,4 @@ footer{padding:23px 0 36px;margin-top:40px;border-top:1px solid var(--line);font
 .bar .cc{font-size:.8rem;letter-spacing:.02em}
 .stage:fullscreen .bar{max-width:min(960px,100%);width:100%;margin:0 auto}
 @media(max-width:380px){.bar{gap:0;padding:0 2px}.bar button{min-width:36px;padding:0 5px}.bar time{padding:0 2px}}
+.notes h2.method{margin-top:32px}

@@ -2200,8 +2200,8 @@
     "sha256": "f6df04dcfab83c246aeef4eaa7afe7ef15fc244c1a06d29fa5018b57a3507742"
   },
   "the-last-slice/comparison.json": {
-    "bytes": 3349,
-    "sha256": "958e76167e7eead3f7fb52d8f19253a177bd6df8742673a1f10e894730475fec"
+    "bytes": 3726,
+    "sha256": "66e3020cfcf8f92a59131b9ec2627f52b0d4cd6bc8a76095c747a2848ee2841e"
   },
   "the-last-slice/dialogue.vtt": {
     "bytes": 324,
@@ -2216,8 +2216,8 @@
     "sha256": "15a58751ec88972832625ba54fb4aefce93bab06bb9483d2af999d7079e42be7"
   },
   "the-last-slice/index.html": {
-    "bytes": 7343,
-    "sha256": "3567674e4236ef3702e53e065cb7ae20a7ad23e8a3d7a749349e34f8b2109c09"
+    "bytes": 8033,
+    "sha256": "485345745e206f3eb0db6fff2fdb77d18b85af6c576ae9b3b5f7f12569a613c3"
   },
   "the-last-slice/original.jpg": {
     "bytes": 125522,
@@ -2236,8 +2236,8 @@
     "sha256": "0dd5a6a53b15bdc276a0cdc94bfc5011867f55eb1590c43a547f9ba232ef9614"
   },
   "the-last-slice/style.css": {
-    "bytes": 6782,
-    "sha256": "182d43284d6ba634852aae2649c45706fb0671e153cfa9696b187440d8fe0f93"
+    "bytes": 6816,
+    "sha256": "11a38101e374d1a42b4fb2baf6757335565bb9458e937f6cc7d78591c8ec4366"
   },
   "the-last-slice/the-last-slice.mp4": {
     "bytes": 17749563,
