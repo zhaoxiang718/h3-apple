@@ -41,9 +41,14 @@ Open `rally.mp4` to play the five-second clip. Add `--duration 8.5` for a longer
 or `--aspect-ratio 9:16` for portrait. Fast accepts 5–15 seconds in whole frames at 24 fps.
 In a new terminal, run `conda activate h3` first.
 
-**Fast** is the default. On a 40-core M5 Max with 128 GiB it automatically accelerates
-the full four-step render. For an experimental draft on the same Mac, add
-`--quality ultrafast`. The motion and soundtrack can change when you switch back to Fast.
+**Fast is the default.** On a 40-core M5 Max with 128 GiB, the median time for a
+five-second video with sound fell from **4m 36s to 3m 11s**. All eight Fast MP4s
+matched 0.9.0 byte for byte. These are full Python calls with prepared VSA and
+X2 models, including export.
+
+For an experimental draft, add `--quality ultrafast`. The same eight scenes took
+**62 seconds** at the median. Motion and sound can change when you switch to Fast.
+
 [Timings and quality choices](docs/advanced.md#performance) · [Python API](docs/api.md)
 
 ## Optional super-resolution

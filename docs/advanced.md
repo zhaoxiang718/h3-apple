@@ -102,7 +102,25 @@ restoration fails, retry with `h3 upscale --input scene.native.mp4`.
 
 ## Performance
 
-In 0.9.0, eight five-second LightX2V v1.0 scenes with three
+On a 40-core M5 Max with 128 GiB, we timed the entire Python `generate()` call
+for eight five-second scenes with three or four images each. Models were
+already on disk. Each call started a new worker, generated video and stereo
+sound, exported an MP4, checked it and released the worker. All three settings
+used VSA and the learned X2 decoder at 1920×1088 or 1088×1920.
+
+| Version and quality | Median | Range | Result against 0.9.0 Fast |
+| --- | ---: | ---: | --- |
+| 0.9.0 Fast | 275.7 s | 269.5–297.8 s | Control |
+| 0.10.0 Fast | 191.0 s | 190.0–209.0 s | All 8 MP4s identical |
+| 0.10.0 UltraFast | 61.6 s | 59.4–62.9 s | Picture and sound changed in all 8 |
+
+Fast finished sooner in every pair, with a 30.7% reduction in median time.
+UltraFast ran separately with the same inputs. These timings exclude setup
+downloads and optional restoration. [Test scope and results](validation.md#0100)
+
+### Earlier benchmarks
+
+In the original 0.9.0 measurement, eight five-second LightX2V v1.0 scenes with three
 or four reference images took a median **4m 27s on Fast** and **9m 46s on
 Medium**. These full API times include generation, decoding and export on a
 40-core M5 Max with 128 GiB, default VSA and prepared models.

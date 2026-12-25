@@ -1,5 +1,56 @@
 # Validation
 
+## 0.10.0
+
+The installed wheel and source each passed **699 tests**, including Metal
+and large-array checks. The 109 runtime files matched the source. On a
+40-core M5 Max with 128 GiB, we compared complete `generate()` calls against
+0.9.0 with the same prepared VSA and X2 files, prompts, ordered images and
+seeds. The clips have 24 fps video and 32 kHz stereo audio.
+
+### Five-second clips
+
+We repeated the eight Fast scenes from the 0.9.0 timing set and alternated
+which version rendered first. Each call started a fresh worker. The clock
+includes input processing, generation, decoding, MP4 export, validation and
+worker teardown. The operating system could cache files between calls.
+
+- **Fast** ran four transformer passes and 200 sparse attention blocks. All
+  eight MP4s, decoded RGB frames, decoded PCM samples, packet timestamps,
+  conditioning hashes and initial noise hashes matched. Median elapsed time
+  fell from 275.70 to 190.97 seconds. The median saving within pairs was 83.46 seconds.
+- **UltraFast** ran two transformer passes and 100 sparse attention blocks
+  across four solver updates. The median for the same eight scenes was 61.59
+  seconds. All eight matched the FP16 draft reference. All eight differed
+  from Fast in both picture and sound. These checks measure reproducibility.
+  We did not score visual preference or synchronization quality.
+
+### Clip length and compatibility
+
+The CLI and Python API resolved 1,446 requests identically, covering the
+default settings, explicit Fast and UltraFast in both orientations for
+every frame count from 120 through 360. All 964 requests shared with
+0.9.0 kept their original settings. Invalid durations still fail.
+
+A six-reference portrait request delivered 360 frames in both presets.
+The Fast CLI took 834.01 seconds and reproduced the archived MP4.
+UltraFast took 209.54 seconds. Both files contained 15 seconds of stereo
+audio. This is one example with prepared models.
+
+Additional Fast renders at 13, 14 and 15 seconds matched their 0.9.0
+controls byte for byte. We excluded the 14-second timing because the Mac
+briefly switched to battery power. The extended sweep ended early. The
+request checks above cover the full range of frame counts. Full renders
+cover selected lengths only.
+
+The three single-image CLI examples also matched the original Fast files.
+All 11 UltraFast checks against the FP16 draft reference matched, including
+those three examples. The earlier development build completed 24 additional
+matched Fast pairs and two series with one through nine images. We kept
+those timings separate from the installed package results.
+
+[Per-scene measurements, output hashes and test scope](evidence/v0.10.0-qualification.json)
+
 ## 0.9.0
 
 The installed 0.9.0 wheel passed **441 tests**, including GPU and large-array
